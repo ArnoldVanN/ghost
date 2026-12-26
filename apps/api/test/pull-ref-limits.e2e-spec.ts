@@ -84,12 +84,19 @@ describe.skipIf(!hasBackends)('pull refs past PULL_REF_MAX_BYTES', () => {
     );
     const { stdout } = await run('ls-remote', remote(), 'refs/pull/*');
     expect(stdout).toBe('');
-    expect(
-      await app
-        .get<Database>(DATABASE)
-        .select()
-        .from(schema.pullRequestRefWritePending)
-        .where(eq(schema.pullRequestRefWritePending.pullRequestId, pull.id)),
-    ).toEqual([]);
-  });
+    // Each read above starts another sync, whose intent is there until the limit refuses it too.
+    await vi.waitFor(
+      async () =>
+        expect(
+          await app
+            .get<Database>(DATABASE)
+            .select()
+            .from(schema.pullRequestRefWritePending)
+            .where(
+              eq(schema.pullRequestRefWritePending.pullRequestId, pull.id),
+            ),
+        ).toEqual([]),
+      { timeout: 15_000, interval: 200 },
+    );
+  }, 40_000);
 });
