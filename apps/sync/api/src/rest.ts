@@ -78,8 +78,11 @@ const isRateLimited = (response: Response, body: unknown) =>
   response.status === 429 ||
   // GraphQL answers a spent quota with a 200, like any other error of its own.
   (response.status === 200 &&
-    (body as { errors?: { message?: string }[] } | null)?.errors?.some(
-      ({ message }) => /rate limit/i.test(message ?? ""),
+    (
+      body as { errors?: { type?: string; message?: string }[] } | null
+    )?.errors?.some(
+      ({ type, message }) =>
+        type?.startsWith("RATE_LIMIT") || /rate limit/i.test(message ?? ""),
     )) ||
   (response.status === 403 &&
     (response.headers.get("x-ratelimit-remaining") === "0" ||

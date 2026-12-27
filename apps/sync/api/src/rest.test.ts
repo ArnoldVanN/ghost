@@ -239,6 +239,19 @@ test("a graphql rate limit in a 200 is waited out, not taken for a refusal", asy
   expect((error as RateLimitedError).waitMs).toBe(600_000);
 });
 
+test("a graphql rate limit is known by its type, however it is worded", async () => {
+  for (const type of ["RATE_LIMITED", "RATE_LIMIT"]) {
+    const { rest, requests } = setup([
+      { status: 200, body: { errors: [{ type, message: "Slow down" }] } },
+      { status: 200, body: { data: { ok: 1 } } },
+    ]);
+    expect(await rest.graphql<unknown>("mutation { x }", {})).toEqual({
+      ok: 1,
+    });
+    expect(requests).toHaveLength(2);
+  }
+});
+
 test("every request carries a timeout", async () => {
   const { rest, requests } = setup([{ status: 200, body: {} }]);
   await rest.request("GET", "/x");
