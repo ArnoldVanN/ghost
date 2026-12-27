@@ -38,6 +38,7 @@ Docs: https://docs.ghost.procrastinator.fyi/webhooks and https://docs.ghost.proc
 - Deduplicate on `X-Ghost-Delivery`: delivery is at least once.
 - Answer 2xx within 10 seconds and do slow work after. 410 turns the webhook off. Ghost does not follow redirects.
 - Event names are Ghost's `noun.verb` form (`issue.opened`, `pull_request.synchronized`), and payloads are Ghost's format, not GitHub's.
+- `issue.deleted` carries the issue as it was. `pull_request.stacked` fires once for each request that joins a stack, never on unstack, with the stack as it was at joining. Every pull request event's `pullRequest` carries `stack`, or `null` outside one. Check events exist too: `check_run.created` and `completed` and `check_suite.completed` go to subscribers; `check_run.rerequested`, `requested_action` and `check_suite.requested` and `rerequested` go to the owning app only.
 
 ## Ghost Apps
 
@@ -48,7 +49,10 @@ A Ghost App is a bot like a GitHub App: it acts as `<slug>[bot]` with fine-grain
 - The user registers it under **Settings → Ghost Apps**, or `<web>/<org>/settings/apps`, and generates a `.pem` private key there. Ghost keeps no copy of the private key.
 - App JWT: RS256, `iss` = App ID, `exp` at most 10 minutes after `iat`. It calls only `/app` endpoints.
 - Installation tokens (`ghs_`, 1 hour): `POST /app/installations/{id}/access_tokens`. They work on REST, GraphQL, and as the git password with user `x-access-token`.
-- Permissions: `metadata`, `contents`, `pull_requests`, `issues`, `statuses`, `members`, `administration`. No Checks API: a CI app posts commit statuses.
+- Permissions: `metadata`, `contents`, `pull_requests`, `issues`, `statuses`, `checks`, `members`, `administration`.
+- Checks API: with `checks: write`, an app posts check runs (`POST /repos/{owner}/{repo}/check-runs`, then `PATCH`), with output, annotations and buttons. Only installation tokens may write: a personal token or `ghu_` token gets 403, and an app updates only its own runs. Rulesets can require a run. Commit statuses still work beside runs. Ghost has no merge queue.
+- `issues: write` lets an installation token call GraphQL `deleteIssue`.
+- Owners can list an app on the public marketplace at `/apps` from the app's settings. A listing needs a logo, short and long descriptions, an https privacy policy URL and a support link, and takes effect at once. Bots show on the web as `slug` with a **bot** badge; the login stays `slug[bot]` in the API and git.
 - User-to-server tokens do not work on GraphQL.
 - One webhook URL per app.
 

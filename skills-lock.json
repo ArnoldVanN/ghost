@@ -1,16 +1,16 @@
 {
   "skills": {
     "ghost": {
-      "commit": "be18286c51630a153bd67f3cb8268be794d95c40",
-      "computedHash": "c3e2460d57615e410dc77282b0c9de11928b30adfa8432ebb45037642810b43a",
+      "commit": "53d3ad07beca7cea08e48bbc355d8df95e6a4b06",
+      "computedHash": "25306140690c881d50b4ede142c6c8c7c233c564ec0a76b82fc7646770771ed6",
       "skillPath": "skills/ghost/SKILL.md",
       "source": "https://api.ghost.procrastinator.fyi/ghost/ai-skills.git",
       "sourceType": "git",
       "sourceUrl": "https://api.ghost.procrastinator.fyi/ghost/ai-skills.git"
     },
     "ghost-integrations": {
-      "commit": "be18286c51630a153bd67f3cb8268be794d95c40",
-      "computedHash": "832bd28b4b8a37a8168f7d568102cd911fbed89479061e5933e4704e74ac80b4",
+      "commit": "53d3ad07beca7cea08e48bbc355d8df95e6a4b06",
+      "computedHash": "5903c00438d71220be719b598b339bb7b4deca02eae8e8967a45b4ab2e9779a4",
       "skillPath": "skills/ghost-integrations/SKILL.md",
       "source": "https://api.ghost.procrastinator.fyi/ghost/ai-skills.git",
       "sourceType": "git",

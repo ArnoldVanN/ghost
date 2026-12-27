@@ -1,7 +1,7 @@
 ---
 
 name: ghost
-description: Ghost is a GitHub-compatible code host. Use when a URL, git remote or host contains `ghost.procrastinator.fyi` (or another Ghost instance's `web.`/`api.` hosts), when the user mentions Ghost as where their code lives, or before cloning, reading or changing a repository, issue, pull request or release hosted on Ghost.
+description: Ghost is a GitHub-compatible code host. Use when a URL, git remote or host contains `ghost.procrastinator.fyi` (or another Ghost instance's `web.`/`api.` hosts), when the user mentions Ghost as where their code lives, or before cloning, reading or changing a repository, issue, pull request or release hosted on Ghost, or when the user wants stacked pull requests or `gh stack` against Ghost.
 ---
 
 # Ghost
@@ -69,6 +69,29 @@ A private repository the login cannot read answers 404, as if it did not exist. 
 
 After `git push`, Ghost prints `remote:` lines with the pull request URL and the `gh` command to open one. Follow them.
 
+## Stacked pull requests
+
+A stack is a chain of pull requests, each based on the branch of the one below it. Ghost serves the Stacks API that GitHub's `gh stack` extension uses, so the extension works unchanged:
+
+```sh
+export GH_HOST=api.ghost.procrastinator.fyi
+gh extension install github/gh-stack
+```
+
+Use `gh stack init`, `add`, `submit`, `view`, `checkout`, `rebase`, `link`, `sync`, `merge` and `unstack` as on GitHub. `submit` pushes the branches, opens the pull requests and creates the stack. A stack holds at least two open requests, all in one repository; stacks across forks are not supported.
+
+What to know before merging or editing a stack:
+
+- **Merging merges everything below.** `gh stack merge`, and the web Merge button on a stacked request, merge that request and every unmerged request under it in one push, bottom up. It is all or nothing: one draft, closed, conflicting or ruleset-blocked request fails the whole group. Merging an upper request whose branch was not rebased onto the head of the one below is refused.
+- **`PUT …/pulls/{n}/merge` and GraphQL `mergePullRequest` answer 405 on a stacked request.** Use `PUT …/pulls/{n}/merge-async` (answers 202, poll `GET …/merge-async/{uuid}`) or `gh stack merge`.
+- **The base of a stacked request cannot change** with `gh pr edit --base` or `PATCH`. After the bottom request merges, Ghost retargets the next one to the stack's base itself.
+- **Deleting the stack's base branch retargets the stack** to the default branch instead of closing its requests, as on GitHub. Deleting the head of an unmerged entry closes it and the request above it.
+- **No server-side rebase.** Run `gh stack rebase`, then push.
+- **Stacks take issue numbers**, so issue numbers skip them, as on GitHub. Concurrent changes to one stack can answer 409; retry.
+- A pull request's REST `stack` field is `{ id, number, size, position, base }`, or `null`. GraphQL has `PullRequest.stack` and `stackEntry`, and the timeline carries the stack events. The `pull_request.stacked` webhook fires when a request joins a stack.
+
+The web app shows a stack panel on each pull request page (add and unstack for writers, "Stack with…" on a request in no stack) and a "Stack 2 of 3" badge in the pull request list.
+
 ## What differs from GitHub
 
 Most `gh` commands work. The gaps an agent hits most:
@@ -80,9 +103,12 @@ Most `gh` commands work. The gaps an agent hits most:
     -f event=APPROVE -f body="Looks good"
   ```
 - `gh issue create --attach` and `gh issue comment --attach` fail inside `gh`. Upload with `gh api` and embed the returned URL; the docs show the call.
-- `gh pr edit --base` and `gh release edit --tag` fail: Ghost cannot retarget a pull request or move a release.
+- `gh release edit --tag` fails: Ghost cannot move a release to another tag. `gh pr edit --base` works, except on a stacked pull request, whose base belongs to its stack.
 - `gh pr create --reviewer org/team` fails. Request users, or request the team with `gh api`.
-- No milestones, projects, reactions, Checks API, auto-merge or merge queue. `gh pr checks` shows commit statuses.
+- No milestones, projects, reactions, auto-merge or merge queue. `merge_action: merge_queue` answers 422. `gh pr checks` shows commit statuses and the check runs apps post.
+- `gh issue delete` works for repository admins, and a deleted issue number is never reused. Pull requests cannot be deleted.
+- `gh repo edit`, `gh repo rename`, `gh search issues` and `gh search prs` work; the last two search every repository the token can read. `gh repo edit --add-topic` fails: Ghost has no topics.
+- Issue and pull request templates load from `.github/` or `.ghost/` in the repository.
 - `gh api` with a relative path prepends `/api/v3/`. Pass a full URL for routes outside it, such as uploads.
 
 For the full list of supported commands, routes and differences, read https://docs.ghost.procrastinator.fyi/github-cli before concluding something is unsupported.

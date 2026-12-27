@@ -12,3 +12,5 @@ This block is written and re-added by `turbo` before repository-scoped commands 
 
 Important:
 Adhere to [docs/code-standards.md]
+
+After finishing any code change, and before reporting it as done, use the `complain` skill (`.agents/skills/complain/SKILL.md`).
