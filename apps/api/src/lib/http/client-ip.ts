@@ -11,7 +11,7 @@ export function clientIp(
   const first = (Array.isArray(header) ? header[0] : header)
     ?.split(',')[0]
     ?.trim();
-  const address = (first || request.ip || 'unknown').replace(/%.*$/, '');
+  const address = (first || request.ip || 'unknown').split('%')[0]!;
   if (!isIPv6(address)) return address;
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
   if (mapped) return mapped[1]!;

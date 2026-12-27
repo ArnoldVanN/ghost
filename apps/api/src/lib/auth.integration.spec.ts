@@ -475,12 +475,16 @@ describe.skipIf(!CONNECTION)('createAuth resetting a password', () => {
     await auth.api.signUpEmail({
       body: { name: 'Reset Spec', email: EMAIL, password: PASSWORD },
     });
-    const { headers } = await auth.api.signInEmail({
+    const { user } = await auth.api.signInEmail({
       body: { email: EMAIL, password: PASSWORD },
-      returnHeaders: true,
     });
-    const session = new Headers({ cookie: headers.get('set-cookie') ?? '' });
-    expect(await auth.api.getSession({ headers: session })).not.toBeNull();
+    // Read from the table: asking Better Auth for a session stores a signing key under this spec's secret, which the end-to-end suite, sharing the database in CI, could not decrypt.
+    const sessions = () =>
+      db
+        .select({ id: schema.session.id })
+        .from(schema.session)
+        .where(eq(schema.session.userId, user.id));
+    expect(await sessions()).not.toEqual([]);
 
     await auth.api.requestPasswordReset({ body: { email: EMAIL } });
     await auth.api.resetPassword({
@@ -489,6 +493,6 @@ describe.skipIf(!CONNECTION)('createAuth resetting a password', () => {
         newPassword: `${PASSWORD} again`,
       },
     });
-    expect(await auth.api.getSession({ headers: session })).toBeNull();
+    expect(await sessions()).toEqual([]);
   });
 });
