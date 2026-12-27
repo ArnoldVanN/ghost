@@ -24,15 +24,27 @@ const THEMES = Object.fromEntries(
   ]),
 );
 
+// Without a prototype, since shiki looks names up in it: `constructor` would resolve to a function it registers as a grammar, and every highlight in this process would fail from then on.
+const LANGUAGES: typeof bundledLanguages = Object.assign(
+  Object.create(null),
+  bundledLanguages,
+);
+
 // The JavaScript engine spares the browser the oniguruma wasm download. Its default target mis-tokenizes TypeScript in JavaScriptCore, so Safari would; ES2018 runs the same everywhere. `forgiving` skips the rare grammar pattern it cannot run instead of failing the whole highlight.
 const { codeToTokens } = createSingletonShorthands(
   createBundledHighlighter({
-    langs: bundledLanguages,
+    langs: LANGUAGES,
     themes: bundledThemes,
     engine: () =>
       createJavaScriptRegexEngine({ target: "ES2018", forgiving: true }),
   }),
-  { guessEmbeddedLanguages },
+  {
+    // Names whatever follows a Markdown fence, checked here as shiki's own check asks an ordinary object.
+    guessEmbeddedLanguages: (code, language) =>
+      guessEmbeddedLanguages(code, language).filter((name) =>
+        Object.hasOwn(LANGUAGES, name),
+      ),
+  },
 );
 
 const LANGUAGE_BY_NAME: Record<string, BundledLanguage> = {
@@ -44,10 +56,10 @@ const LANGUAGE_BY_NAME: Record<string, BundledLanguage> = {
 
 function languageFor(filename: string): BundledLanguage | "text" {
   const name = filename.toLowerCase();
-  if (name in LANGUAGE_BY_NAME) return LANGUAGE_BY_NAME[name];
+  if (Object.hasOwn(LANGUAGE_BY_NAME, name)) return LANGUAGE_BY_NAME[name];
 
   const extension = name.split(".").pop() ?? "";
-  return extension in bundledLanguages
+  return Object.hasOwn(LANGUAGES, extension)
     ? (extension as BundledLanguage)
     : "text";
 }

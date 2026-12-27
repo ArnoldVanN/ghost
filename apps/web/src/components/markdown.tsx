@@ -158,6 +158,9 @@ export function Markdown({
             if (inline) return children;
             const Icon =
               className === "markdown-alert-title" &&
+              // An author can write the class by hand, around text that names something every object inherits.
+              typeof children === "string" &&
+              Object.hasOwn(ALERT_ICONS, children) &&
               ALERT_ICONS[children as (typeof ALERTS)[keyof typeof ALERTS]];
             return (
               <p {...props} className={className || undefined}>

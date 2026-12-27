@@ -165,11 +165,14 @@ export function languageForAlias(alias: string): string | null {
 export function languageForPath(path: string): string | null {
   const filename = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
 
-  const named = BY_FILENAME[filename];
-  if (named) return named;
+  // Own keys only: `constructor` is a file name too.
+  if (Object.hasOwn(BY_FILENAME, filename)) return BY_FILENAME[filename]!;
 
   const dot = filename.lastIndexOf(".");
   if (dot <= 0) return null;
 
-  return BY_EXTENSION[filename.slice(dot + 1)] ?? null;
+  const extension = filename.slice(dot + 1);
+  return Object.hasOwn(BY_EXTENSION, extension)
+    ? BY_EXTENSION[extension]!
+    : null;
 }
