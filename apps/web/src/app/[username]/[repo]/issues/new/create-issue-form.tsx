@@ -37,6 +37,7 @@ export function CreateIssueForm({
   repo,
   labels,
   viewer,
+  canAssign,
   template,
   initial,
 }: {
@@ -44,6 +45,8 @@ export function CreateIssueForm({
   repo: string;
   labels: IssueLabel[];
   viewer: string;
+  /** Whether the viewer may assign people; the API drops assignees from anyone else. */
+  canAssign: boolean;
   template: IssueTemplate | null;
   /** The title, body, labels and assignees the page starts with, and a form's starting answers. */
   initial: {
@@ -182,18 +185,20 @@ export function CreateIssueForm({
         </FieldGroup>
 
         <aside className="flex flex-col gap-6">
-          <Field>
-            <FieldLabel htmlFor="issue-assignees">Assignees</FieldLabel>
-            <PeoplePicker
-              id="issue-assignees"
-              username={username}
-              repo={repo}
-              value={assignees}
-              onChange={setAssignees}
-              viewer={viewer}
-              disabled={isExecuting}
-            />
-          </Field>
+          {canAssign && (
+            <Field>
+              <FieldLabel htmlFor="issue-assignees">Assignees</FieldLabel>
+              <PeoplePicker
+                id="issue-assignees"
+                username={username}
+                repo={repo}
+                value={assignees}
+                onChange={setAssignees}
+                viewer={viewer}
+                disabled={isExecuting}
+              />
+            </Field>
+          )}
 
           <Field>
             <FieldLabel>Labels</FieldLabel>

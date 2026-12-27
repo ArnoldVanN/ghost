@@ -55,7 +55,7 @@ export default async function IssuePage({
   const viewer = session?.user.username;
   // Server-computed: the author, or whoever can write to the repository.
   const canEdit = issue.data.viewerCanEdit;
-  // Triage closes, labels and assigns other people's issues without being able to edit them.
+  // Triage closes and labels other people's issues without being able to edit them.
   const canTriage = canEdit || atLeast(role, "triage");
 
   return (
@@ -123,7 +123,7 @@ export default async function IssuePage({
           number={Number(number)}
           assignees={issue.data.assignedUsers}
           viewer={viewer}
-          canEdit={canTriage}
+          canEdit={atLeast(role, "triage")}
         />
         {atLeast(role, "admin") && (
           <div className="border-t pt-4">

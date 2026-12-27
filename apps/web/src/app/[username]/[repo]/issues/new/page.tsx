@@ -1,6 +1,11 @@
 import { CreateIssueForm } from "./create-issue-form";
 import { IssueTemplateChooser } from "./issue-template-chooser";
-import { createServerClient, requireViewer } from "@/lib/api/server";
+import { atLeast } from "@ghost/permissions";
+import {
+  createServerClient,
+  getViewerRole,
+  requireViewer,
+} from "@/lib/api/server";
 import { initialAnswers, mergePrefill } from "@/lib/issue-forms";
 import { searchParamsOf } from "@/lib/search-params";
 
@@ -26,13 +31,14 @@ export default async function NewIssuePage({
   ]);
 
   // The repository layout already 404s a repository the viewer cannot see.
-  const [labels, chooser, people] = await Promise.all([
+  const [labels, chooser, role, people] = await Promise.all([
     client.GET("/api/repositories/{username}/{repo}/labels", {
       params: { path: { username, repo } },
     }),
     client.GET("/api/repositories/{username}/{slug}/issue-templates", {
       params: { path: { username, slug: repo } },
     }),
+    getViewerRole(username, repo),
     // A login no account has would make opening the issue fail, so the link's are checked first.
     Promise.all(
       names("assignees")
@@ -87,6 +93,7 @@ export default async function NewIssuePage({
           repo={repo}
           labels={labels.data?.labels ?? []}
           viewer={viewer}
+          canAssign={atLeast(role, "triage")}
           template={template}
           initial={{
             ...mergePrefill(

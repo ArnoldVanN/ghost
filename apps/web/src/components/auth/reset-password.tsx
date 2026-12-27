@@ -35,7 +35,11 @@ export function ResetPassword() {
         }
       },
       onSuccess: () => {
-        toast.success(localization.auth.passwordResetSuccess);
+        toast.success(localization.auth.passwordResetSuccess, {
+          description:
+            "You are signed out everywhere. Access tokens and SSH keys still work, so if someone else got in, check them in your settings.",
+          duration: 15_000,
+        });
         navigate({ to: signInURL });
       },
     },

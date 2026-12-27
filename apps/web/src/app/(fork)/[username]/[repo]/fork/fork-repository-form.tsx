@@ -151,6 +151,7 @@ export function ForkRepositoryForm({
               id="fork-visibility"
               value={field.value}
               onChange={field.onChange}
+              privateParent={visibility === "private"}
             />
           )}
         />

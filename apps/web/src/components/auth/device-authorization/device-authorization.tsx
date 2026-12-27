@@ -1,5 +1,6 @@
 "use client";
 
+import { isReauthenticationRequiredError } from "@better-auth-ui/core";
 import type {
   DeviceAuthorizationAuthClient,
   DeviceAuthorizationLocalization,
@@ -170,13 +171,21 @@ export function DeviceAuthorization({ className }: DeviceAuthorizationProps) {
       },
     });
 
-  const { mutate: approveDevice, isPending: isApproving } = useApproveDevice(
-    deviceAuthClient,
-    {
-      onError: handleAuthorizationError,
-      onSuccess: () => dispatch({ type: "approved" }),
+  const {
+    mutate: approveDevice,
+    isPending: isApproving,
+    error: approveError,
+  } = useApproveDevice(deviceAuthClient, {
+    onError: (error) => {
+      if (!isReauthenticationRequiredError(error))
+        return handleAuthorizationError();
+      // Signing in again comes back to this URL, which holds no code when it was typed in.
+      const url = new URL(window.location.href);
+      url.searchParams.set("user_code", submittedCodeRef.current ?? "");
+      window.history.replaceState(null, "", url);
     },
-  );
+    onSuccess: () => dispatch({ type: "approved" }),
+  });
 
   const { mutate: denyDevice, isPending: isDenying } = useDenyDevice(
     deviceAuthClient,
@@ -254,6 +263,7 @@ export function DeviceAuthorization({ className }: DeviceAuthorizationProps) {
         user={session.user}
         isApproving={isApproving}
         isDenying={isDenying}
+        needsReauthentication={isReauthenticationRequiredError(approveError)}
         onApprove={() => approveDevice({ userCode: authorizedCode })}
         onDeny={() => denyDevice({ userCode: authorizedCode })}
       />
@@ -426,6 +436,7 @@ function DeviceCodeForm({
 type DeviceApprovalProps = {
   isApproving: boolean;
   isDenying: boolean;
+  needsReauthentication: boolean;
   localization: DeviceAuthorizationLocalization;
   request: DeviceRequest;
   user: {
@@ -441,6 +452,7 @@ type DeviceApprovalProps = {
 function DeviceApproval({
   isApproving,
   isDenying,
+  needsReauthentication,
   localization,
   request,
   user,
@@ -467,6 +479,7 @@ function DeviceApproval({
       denyLabel={localization.deny}
       isApproving={isApproving}
       isDenying={isDenying}
+      needsReauthentication={needsReauthentication}
       onApprove={onApprove}
       onDeny={onDeny}
     />
