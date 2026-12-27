@@ -60,6 +60,7 @@ Each of these is run against a real Ghost server by the API's end-to-end suite.
 | `gh issue create` | `--label`, `--assignee` |
 | `gh issue comment`, `gh issue edit` | |
 | `gh issue close`, `gh issue reopen` | |
+| `gh issue pin`, `gh issue unpin` | Up to three issues per repository. A pull request's number works too, which GitHub refuses; those have three places of their own |
 | `gh label list`, `gh label create`, `gh label edit`, `gh label delete`, `gh label clone` | |
 | `gh pr create` | `--reviewer` takes users. A team (`org/team`) fails, see [Known differences](#known-differences) |
 | `gh pr list` | |
@@ -89,7 +90,8 @@ GraphQL at `/api/graphql`. A query may hold up to 2,000 fields, nest 25 deep, an
 - `lastEditedAt`, `editor`, `includesCreatedEdit` and `userContentEdits` on `Issue`, `PullRequest`, `IssueComment`, `PullRequestReview` and `PullRequestReviewComment`. As on GitHub, they cover edits of the body, and each edit's `diff` is the whole text it left, ending with the original; a deleted one answers `null`. The same five over REST carry `last_edited_at` and `editor`, which GitHub's REST API leaves out
 - `repository.pullRequests` (`states`, `headRefName`, `baseRefName`, `labels`, `orderBy`) and `repository.pullRequest(number:)`
 - `repository.releases` (`first`, `after`, `orderBy` by `CREATED_AT` or `NAME`) and `repository.release(tagName:)`, which finds drafts for people who can write to the repository
-- Mutations: `createIssue`, `updateIssue`, `closeIssue`, `reopenIssue`, `addComment`, `addLabelsToLabelable`, `removeLabelsFromLabelable`, `addAssigneesToAssignable`, `removeAssigneesFromAssignable`, `createRepository`, `updateRepository` (name and description; the other fields are accepted and ignored), `createPullRequest`, `updatePullRequest`, `closePullRequest`, `reopenPullRequest`, `mergePullRequest`, `markPullRequestReadyForReview`, `convertPullRequestToDraft`, `requestReviews`. Comments, labels and assignees take a pull request's id as they take an issue's
+- `repository.pinnedIssues`, which leaves pinned pull requests out, as GitHub has none
+- Mutations: `createIssue`, `updateIssue`, `closeIssue`, `reopenIssue`, `pinIssue`, `unpinIssue`, `addComment`, `addLabelsToLabelable`, `removeLabelsFromLabelable`, `addAssigneesToAssignable`, `removeAssigneesFromAssignable`, `createRepository`, `updateRepository` (name and description; the other fields are accepted and ignored), `createPullRequest`, `updatePullRequest`, `closePullRequest`, `reopenPullRequest`, `mergePullRequest`, `markPullRequestReadyForReview`, `convertPullRequestToDraft`, `requestReviews`. Comments, labels and assignees take a pull request's id as they take an issue's
 
 REST at `/api/v3`:
 
