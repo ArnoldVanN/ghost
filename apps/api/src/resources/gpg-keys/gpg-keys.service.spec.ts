@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { createDatabase, type Database, type Pool, schema } from '@ghost/db';
+import { ConfigService } from '@nestjs/config';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
@@ -44,6 +45,7 @@ describe.skipIf(!CONNECTION)('GpgKeysService', () => {
         GpgKeysService,
         UsersService,
         { provide: DATABASE, useValue: db },
+        { provide: ConfigService, useValue: new ConfigService() },
       ],
     }).compile();
     service = module.get(GpgKeysService);

@@ -8871,7 +8871,7 @@
     },
     "/api/repositories/{username}/{repo}/pulls/{number}/requestable-reviewers": {
       "get": {
-        "description": "Up to twenty users with a role of their own on the repository, other than the author, whose username starts with `q`, and the teams the repository is shared with whose slug contains it; `q` written `org/team` matches teams by the part after the slash. Needs the triage role, as requesting does.",
+        "description": "Up to twenty users with a role of their own on the repository, other than the author, whose username, or a word of whose display name, starts with `q`, and the teams the repository is shared with whose slug contains it; `q` written `org/team` matches teams by the part after the slash. Needs the triage role, as requesting does.",
         "operationId": "ReviewRequestsController_listRequestableReviewers",
         "parameters": [
           {
@@ -10517,7 +10517,7 @@
     },
     "/api/repositories/{username}/{repo}/suggestions/users": {
       "get": {
-        "description": "Up to eight users whose username starts with `q`, people involved in the repository first.",
+        "description": "Up to eight users whose username, or a word of whose display name, starts with `q`, people involved in the repository first.",
         "operationId": "SuggestionsController_suggestUsers",
         "parameters": [
           {
@@ -10577,7 +10577,85 @@
             "session": []
           }
         ],
-        "summary": "Suggest people to mention or assign",
+        "summary": "Suggest people to mention",
+        "tags": [
+          "Issues"
+        ]
+      }
+    },
+    "/api/repositories/{username}/{repo}/suggestions/assignees": {
+      "get": {
+        "description": "Up to eight users who may be assigned, whose username, or a word of whose display name, starts with `q`. Needs triage.",
+        "operationId": "SuggestionsController_suggestAssignees",
+        "parameters": [
+          {
+            "name": "username",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "What has been typed so far. Empty suggests the people or issues most likely meant.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "required": false,
+            "in": "query",
+            "description": "The issue or pull request being assigned, whose author and commenters may be assigned too.",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestedUsersResponseDTO"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDTO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Suggest people to assign",
         "tags": [
           "Issues"
         ]
@@ -10648,147 +10726,6 @@
         "summary": "Suggest issues and pull requests to reference",
         "tags": [
           "Issues"
-        ]
-      }
-    },
-    "/api/repositories/{username}/{repo}/revisions/{targetType}/{targetId}": {
-      "get": {
-        "operationId": "ContentEditsController_list",
-        "parameters": [
-          {
-            "name": "username",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "repo",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "targetType",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "$ref": "#/components/schemas/HistoryTarget"
-            }
-          },
-          {
-            "name": "targetId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GetContentRevisionsResponseDTO"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDTO"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {},
-          {
-            "token": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "summary": "Every version of an issue, pull request, comment or review's text",
-        "tags": [
-          "Edit history"
-        ]
-      }
-    },
-    "/api/repositories/{username}/{repo}/revisions/{revisionId}": {
-      "delete": {
-        "operationId": "ContentEditsController_delete",
-        "parameters": [
-          {
-            "name": "username",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "repo",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "revisionId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDTO"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponseDTO"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Delete a past version's text",
-        "tags": [
-          "Edit history"
         ]
       }
     },
@@ -10976,6 +10913,147 @@
         "summary": "List the pull request templates",
         "tags": [
           "Repositories"
+        ]
+      }
+    },
+    "/api/repositories/{username}/{repo}/revisions/{targetType}/{targetId}": {
+      "get": {
+        "operationId": "ContentEditsController_list",
+        "parameters": [
+          {
+            "name": "username",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetType",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/HistoryTarget"
+            }
+          },
+          {
+            "name": "targetId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetContentRevisionsResponseDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDTO"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Every version of an issue, pull request, comment or review's text",
+        "tags": [
+          "Edit history"
+        ]
+      }
+    },
+    "/api/repositories/{username}/{repo}/revisions/{revisionId}": {
+      "delete": {
+        "operationId": "ContentEditsController_delete",
+        "parameters": [
+          {
+            "name": "username",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revisionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDTO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete a past version's text",
+        "tags": [
+          "Edit history"
         ]
       }
     },
@@ -33522,88 +33600,6 @@
           "issues"
         ]
       },
-      "HistoryTarget": {
-        "type": "string",
-        "enum": [
-          "issue",
-          "issue_comment",
-          "review",
-          "review_comment"
-        ]
-      },
-      "ContentRevisionDTO": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "nullable": true,
-            "description": "What deletes this version; null for the current text, which cannot be deleted."
-          },
-          "body": {
-            "type": "string",
-            "nullable": true,
-            "description": "The whole text as this version left it; null once deleted."
-          },
-          "editorUsername": {
-            "type": "string",
-            "nullable": true,
-            "description": "Who wrote this version."
-          },
-          "editorName": {
-            "type": "string",
-            "nullable": true,
-            "description": "Display name; for an app’s bot, the app’s name."
-          },
-          "editedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "deletedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "deletedByUsername": {
-            "type": "string",
-            "nullable": true
-          },
-          "deletedByName": {
-            "type": "string",
-            "nullable": true,
-            "description": "Display name."
-          },
-          "viewerCanDelete": {
-            "type": "boolean",
-            "description": "True for whoever wrote this version and for admins."
-          }
-        },
-        "required": [
-          "id",
-          "body",
-          "editorUsername",
-          "editorName",
-          "editedAt",
-          "deletedAt",
-          "deletedByUsername",
-          "deletedByName",
-          "viewerCanDelete"
-        ]
-      },
-      "GetContentRevisionsResponseDTO": {
-        "type": "object",
-        "properties": {
-          "revisions": {
-            "description": "Newest first, ending with the original; empty for a body never edited.",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ContentRevisionDTO"
-            }
-          }
-        },
-        "required": [
-          "revisions"
-        ]
-      },
       "MarkdownIssueTemplateDTO": {
         "type": "object",
         "properties": {
@@ -34134,6 +34130,88 @@
         "required": [
           "defaultTemplate",
           "templates"
+        ]
+      },
+      "HistoryTarget": {
+        "type": "string",
+        "enum": [
+          "issue",
+          "issue_comment",
+          "review",
+          "review_comment"
+        ]
+      },
+      "ContentRevisionDTO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "nullable": true,
+            "description": "What deletes this version; null for the current text, which cannot be deleted."
+          },
+          "body": {
+            "type": "string",
+            "nullable": true,
+            "description": "The whole text as this version left it; null once deleted."
+          },
+          "editorUsername": {
+            "type": "string",
+            "nullable": true,
+            "description": "Who wrote this version."
+          },
+          "editorName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name; for an app’s bot, the app’s name."
+          },
+          "editedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deletedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "deletedByUsername": {
+            "type": "string",
+            "nullable": true
+          },
+          "deletedByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name."
+          },
+          "viewerCanDelete": {
+            "type": "boolean",
+            "description": "True for whoever wrote this version and for admins."
+          }
+        },
+        "required": [
+          "id",
+          "body",
+          "editorUsername",
+          "editorName",
+          "editedAt",
+          "deletedAt",
+          "deletedByUsername",
+          "deletedByName",
+          "viewerCanDelete"
+        ]
+      },
+      "GetContentRevisionsResponseDTO": {
+        "type": "object",
+        "properties": {
+          "revisions": {
+            "description": "Newest first, ending with the original; empty for a body never edited.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContentRevisionDTO"
+            }
+          }
+        },
+        "required": [
+          "revisions"
         ]
       },
       "GitHubImportStatusDTO": {

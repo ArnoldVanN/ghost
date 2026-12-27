@@ -1,3 +1,4 @@
+import type { ThreadTemplatesService } from '../../services/thread-templates/thread-templates.service.js';
 import path from 'node:path';
 import { createDatabase, type Database, type Pool, schema } from '@ghost/db';
 import { ConfigService } from '@nestjs/config';
@@ -454,12 +455,13 @@ describe.skipIf(!CONNECTION)('GitHub imports', () => {
         .where(eq(schema.repository.id, repositoryId));
       const issues = new IssuesService(
         db,
-        new UsersService(db),
+        new UsersService(db, new ConfigService()),
         new RepositoryAccessService(db),
         new IssueReferencesService(db),
         noRanges,
         noPullRefs,
         { close: async () => {} } as unknown as MergedPullReferencesService,
+        {} as ThreadTemplatesService,
       );
 
       const opened = await issues.open(

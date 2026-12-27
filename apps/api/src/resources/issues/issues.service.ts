@@ -1,5 +1,5 @@
 import { type Database, schema } from '@ghost/db';
-import type { Role } from '@ghost/permissions';
+import { atLeast, type Role } from '@ghost/permissions';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   and,
@@ -41,6 +41,7 @@ import {
   InvalidLabelNameError,
   IssueCommentNotFoundError,
   IssueEventNotFoundError,
+  AssigneeNotEligibleError,
   IssueNotFoundError,
   IssueNotOpenError,
   LabelAlreadyExistsError,
@@ -69,6 +70,7 @@ import { RepositoryAccessService } from '../../services/git/repository-access/re
 import { MergedPullReferencesService } from '../../services/issues/merged-pull-references.service.js';
 import { IssueReferencesService } from '../../services/issues/issue-references.service.js';
 import { PullRequestRangesService } from '../../services/pull-requests/pull-request-ranges.service.js';
+import { ThreadTemplatesService } from '../../services/thread-templates/thread-templates.service.js';
 import { UsersService } from '../../services/users/users.service.js';
 import type { CreateIssueRequestDTO } from './dto/create-issue.dto.js';
 import type { AssigneeDTO, GetIssuesQueryDTO } from './dto/issue.dto.js';
@@ -164,6 +166,7 @@ export class IssuesService {
     private readonly ranges: PullRequestRangesService,
     private readonly pullRefs: PullRefsService,
     private readonly mergedReferences: MergedPullReferencesService,
+    private readonly templates: ThreadTemplatesService,
   ) {}
 
   async createIssue({
@@ -183,11 +186,30 @@ export class IssuesService {
       requesterId,
     });
 
-    const labels = await this.resolveLabels(
+    const triage = atLeast(repository.viewerRole, 'triage');
+    const wanted = {
+      labels: dedupe(body.labels ?? []),
+      assignees: dedupe(body.assignees ?? []),
+    };
+    // From someone who cannot triage, only what one of the repository's templates puts on an issue stays; the rest is dropped rather than refused, as on GitHub.
+    const templates =
+      triage || wanted.labels.length + wanted.assignees.length === 0
+        ? []
+        : (await this.templates.issueTemplatesOf(repository)).templates;
+    const allowed = (key: keyof typeof wanted) => {
+      if (triage) return wanted[key];
+      const offered = new Set(
+        templates.flatMap((template) =>
+          template[key].map((name) => name.toLowerCase()),
+        ),
+      );
+      return wanted[key].filter((name) => offered.has(name.toLowerCase()));
+    };
+    const labels = await this.resolveLabels(repository.id, allowed('labels'));
+    const assignees = await this.resolveAssignees(
       repository.id,
-      dedupe(body.labels ?? []),
+      allowed('assignees'),
     );
-    const assignees = await this.resolveUsers(dedupe(body.assignees ?? []));
 
     const created = await this.open(
       {
@@ -1239,7 +1261,10 @@ export class IssuesService {
         numericId: schema.issueEvent.numericId,
         createdAt: isoTimestamp(schema.issueEvent.createdAt),
         issueNumber: schema.issue.number,
-        sourceRepositoryId: eventSource.repositoryId,
+        // A closing commit names no issue; the reference that made it close this one knows where it was pushed. With that repository deleted the reference is gone, and '' reads as one nobody can.
+        sourceRepositoryId: sql<
+          string | null
+        >`case when ${schema.issueEvent.type} = 'closed' and ${schema.issueEvent.sourceIssueId} is null and ${schema.issueEvent.commitSha} is not null then coalesce((select ${schema.issueReference.sourceRepositoryId} from ${schema.issueReference} where ${schema.issueReference.sourceType} = 'commit' and ${schema.issueReference.sourceId} = ${schema.issueEvent.commitSha} and ${schema.issueReference.targetIssueId} = ${schema.issueEvent.issueId}), '') else ${eventSource.repositoryId} end`,
         event: {
           id: schema.issueEvent.id,
           issueId: schema.issueEvent.issueId,
@@ -1304,7 +1329,7 @@ export class IssuesService {
       .$dynamic();
   }
 
-  /** Marks whether the requester can read each event's source, as a pull request in another repository may be private; the timeline row keeps its own shape. */
+  /** Leaves out what closed an issue when the requester cannot read where it is: a pull request or a commit in another repository, maybe a private one. `sourceReadable` tells that apart from nothing having closed it; the timeline row keeps its own shape. */
   private async withReadableSources<
     Row extends {
       kind: 'event';
@@ -1336,17 +1361,26 @@ export class IssuesService {
       ).filter((id): id is string => id !== null),
     ]);
     return rows.map(
-      ({ kind, id, numericId, createdAt, sourceRepositoryId, event }) => ({
-        kind,
-        id,
-        numericId,
-        createdAt,
-        event: {
-          ...(event as Row['event']),
-          sourceReadable:
-            sourceRepositoryId === null || readable.has(sourceRepositoryId),
-        },
-      }),
+      ({ kind, id, numericId, createdAt, sourceRepositoryId, event }) => {
+        const sourceReadable =
+          sourceRepositoryId === null || readable.has(sourceRepositoryId);
+        return {
+          kind,
+          id,
+          numericId,
+          createdAt,
+          event: {
+            ...(event as Row['event']),
+            ...(!sourceReadable && {
+              sourceIssueId: null,
+              sourceRepository: null,
+              sourceNumber: null,
+              commitSha: null,
+            }),
+            sourceReadable,
+          },
+        };
+      },
     );
   }
 
@@ -1538,10 +1572,7 @@ export class IssuesService {
   async setIssueLabels(
     params: IssueRef & { requesterId: string; names: string[] },
   ) {
-    const { issue, base } = await this.load(params);
-    if (issue.authorId !== params.requesterId) {
-      await this.access.authorize({ ...params, operation: 'triage' });
-    }
+    const { issue, base } = await this.load({ ...params, operation: 'triage' });
 
     const names = dedupe(
       params.names.map((name) => name.trim()).filter(Boolean),
@@ -1612,21 +1643,18 @@ export class IssuesService {
   async setIssueAssignees(
     params: IssueRef & { requesterId: string; usernames: string[] },
   ) {
-    const { issue } = await this.load(params);
-    if (issue.authorId !== params.requesterId) {
-      await this.access.authorize({ ...params, operation: 'triage' });
-    }
-
-    const usernames = dedupe(
-      params.usernames.map((name) => name.trim()).filter(Boolean),
-    );
-    const users = await this.resolveUsers(usernames);
+    const { issue } = await this.load({ ...params, operation: 'triage' });
 
     const current = await this.db
       .select({ userId: schema.issueAssignee.userId })
       .from(schema.issueAssignee)
       .where(eq(schema.issueAssignee.issueId, issue.id));
     const currentIds = new Set(current.map((row) => row.userId));
+    const users = await this.resolveAssignees(
+      issue.repositoryId,
+      dedupe(params.usernames.map((name) => name.trim()).filter(Boolean)),
+      { issue, assigned: currentIds },
+    );
     const nextIds = new Set(users.map((user) => user.id));
 
     const added = users.filter((user) => !currentIds.has(user.id));
@@ -1919,11 +1947,55 @@ export class IssuesService {
     return rows.map((row) => row.issueId);
   }
 
-  private async resolveUsers(usernames: string[]) {
-    if (usernames.length === 0) return [];
-    return Promise.all(
+  /** The accounts behind `usernames`, refusing one who may not be assigned. Whoever is assigned already stays so, though their role is gone. */
+  private async resolveAssignees(
+    repositoryId: string,
+    usernames: string[],
+    on?: {
+      issue: { id: string; authorId: string };
+      assigned: ReadonlySet<string>;
+    },
+  ) {
+    const users = await Promise.all(
       usernames.map((username) => this.users.getUserByUsername(username)),
     );
+    const assignable = await this.assignable(
+      repositoryId,
+      users.map(({ id }) => id).filter((id) => !on?.assigned.has(id)),
+      on?.issue,
+    );
+    const refused = users.find(
+      ({ id }) => !on?.assigned.has(id) && !assignable.has(id),
+    );
+    if (refused) throw new AssigneeNotEligibleError(refused.username ?? '');
+    return users;
+  }
+
+  /** Those of `userIds` who may be assigned, as on GitHub: whoever holds a role on the repository, and on `issue` its author and commenters. */
+  async assignable(
+    repositoryId: string,
+    userIds: string[],
+    issue?: { id: string; authorId: string },
+  ) {
+    const [roles, commenters] = await Promise.all([
+      this.access.explicitRoles(repositoryId, userIds),
+      issue && userIds.length > 0
+        ? this.db
+            .selectDistinct({ id: schema.issueComment.authorId })
+            .from(schema.issueComment)
+            .where(
+              and(
+                eq(schema.issueComment.issueId, issue.id),
+                inArray(schema.issueComment.authorId, userIds),
+              ),
+            )
+        : [],
+    ]);
+    return new Set([
+      ...roles.keys(),
+      ...commenters.map(({ id }) => id),
+      ...(issue ? [issue.authorId] : []),
+    ]);
   }
 }
 

@@ -1,3 +1,5 @@
+import type { ThreadTemplatesService } from '../../services/thread-templates/thread-templates.service.js';
+import { ConfigService } from '@nestjs/config';
 import path from 'node:path';
 import { createDatabase, type Database, type Pool, schema } from '@ghost/db';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -57,12 +59,13 @@ describe.skipIf(!CONNECTION)('issue references', () => {
     references = new IssueReferencesService(db);
     issues = new IssuesService(
       db,
-      new UsersService(db),
+      new UsersService(db, new ConfigService()),
       new RepositoryAccessService(db),
       references,
       noRanges,
       noPullRefs,
       { close: async () => {} } as unknown as MergedPullReferencesService,
+      {} as ThreadTemplatesService,
     );
   });
 
@@ -376,12 +379,13 @@ describe.skipIf(!CONNECTION)('issue references', () => {
     } as unknown as PullRequestRangesService;
     const closing = new IssuesService(
       db,
-      new UsersService(db),
+      new UsersService(db, new ConfigService()),
       new RepositoryAccessService(db),
       references,
       ranges,
       noPullRefs,
       { close: async () => {} } as unknown as MergedPullReferencesService,
+      {} as ThreadTemplatesService,
     );
 
     await closing.closeIssue({

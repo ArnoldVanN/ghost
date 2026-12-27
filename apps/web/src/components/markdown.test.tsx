@@ -29,6 +29,13 @@ describe("Markdown", () => {
     expect(render("`inline`")).toBe("<p><code>inline</code></p>");
   });
 
+  it("renders an alert title an author wrote by hand as text, whatever it says", () => {
+    for (const title of ["constructor", "__proto__", "toString", "Hello"])
+      expect(render(`<p class="markdown-alert-title">${title}</p>`)).toBe(
+        `<p class="markdown-alert-title">${title}</p>`,
+      );
+  });
+
   it("turns GitHub emoji shortcodes into emoji, outside code", () => {
     expect(render("Ship it :ship: :+1:")).toBe("<p>Ship it 🚢 👍</p>");
     expect(render("`:ship:`")).toBe("<p><code>:ship:</code></p>");

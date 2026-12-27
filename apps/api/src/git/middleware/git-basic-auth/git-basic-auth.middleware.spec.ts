@@ -76,6 +76,7 @@ function harness({
       params: { username: 'owner', repo: 'repo' },
       headers: {},
       query: {},
+      method: 'GET',
       path: '/owner/repo/info/refs',
       ...overrides,
     };
@@ -155,7 +156,7 @@ describe('GitBasicAuthMiddleware', () => {
 
   it('treats a push and its ref advertisement as a write', async () => {
     for (const req of [
-      { path: '/owner/repo/git-receive-pack' },
+      { path: '/owner/repo/git-receive-pack', method: 'POST' },
       { query: { service: 'git-receive-pack' } },
     ]) {
       const { run, authorize } = harness();
@@ -198,7 +199,7 @@ describe('GitBasicAuthMiddleware', () => {
 
   it('treats an LFS upload, PUT and lock change as a write', async () => {
     for (const req of [
-      { path: LFS_BATCH, body: { operation: 'upload' } },
+      { path: LFS_BATCH, method: 'POST', body: { operation: 'upload' } },
       { path: '/owner/repo/info/lfs/objects/abc', method: 'PUT' },
       { path: '/owner/repo/info/lfs/locks/verify', method: 'POST' },
     ]) {
@@ -228,14 +229,18 @@ describe('GitBasicAuthMiddleware', () => {
     for (const req of [
       {
         path: '/owner/repo/git-receive-pack',
+        method: 'POST',
         headers: { authorization: bearer('upload') },
       },
       {
         path: LFS_BATCH,
+        method: 'POST',
+        body: { operation: 'download' },
         headers: { authorization: bearer('download', 'repo_2') },
       },
       {
         path: LFS_BATCH,
+        method: 'POST',
         body: { operation: 'upload' },
         headers: { authorization: bearer('download') },
       },

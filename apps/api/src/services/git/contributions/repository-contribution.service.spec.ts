@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createDatabase, type Database, type Pool, schema } from '@ghost/db';
+import { ConfigService } from '@nestjs/config';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
@@ -17,6 +18,7 @@ import {
 } from 'vitest';
 
 import { DATABASE } from '../../../database/database.module.js';
+import { UsersService } from '../../users/users.service.js';
 import { RepositoryContributionService } from './repository-contribution.service.js';
 
 const CONNECTION = process.env.TEST_DATABASE_URL;
@@ -82,17 +84,26 @@ describe.skipIf(!CONNECTION)('RepositoryContributionService', () => {
     return new Map(rows.map((row) => [`${row.authorEmail} ${row.day}`, row]));
   }
 
+  const services = async (env: Record<string, string> = {}) => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        RepositoryContributionService,
+        UsersService,
+        { provide: DATABASE, useValue: db },
+        { provide: ConfigService, useValue: new ConfigService(env) },
+      ],
+    }).compile();
+    return {
+      service: module.get(RepositoryContributionService),
+      users: module.get(UsersService),
+    };
+  };
+
   beforeAll(async () => {
     ({ db, pool } = createDatabase({ connectionString: CONNECTION }));
     await migrate(db, { migrationsFolder: MIGRATIONS });
 
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        RepositoryContributionService,
-        { provide: DATABASE, useValue: db },
-      ],
-    }).compile();
-    service = module.get(RepositoryContributionService);
+    ({ service } = await services());
 
     await db
       .insert(schema.user)
@@ -332,6 +343,79 @@ describe.skipIf(!CONNECTION)('RepositoryContributionService', () => {
       await db
         .delete(schema.user)
         .where(eq(schema.user.id, 'user_contribution_mai'));
+    }
+  });
+
+  it('credits a verified extra over an unverified primary claiming the same address', async () => {
+    await db.insert(schema.user).values([
+      {
+        id: 'user_contribution_real',
+        name: 'Real',
+        email: 'real@example.com',
+        emailVerified: true,
+      },
+      {
+        id: 'user_contribution_squatter',
+        name: 'Squatter',
+        email: 'real-work@example.com',
+      },
+    ]);
+    await db.insert(schema.userEmail).values({
+      id: 'uem_spec_real',
+      userId: 'user_contribution_real',
+      email: 'real-work@example.com',
+      verified: true,
+    });
+    const credited = async () =>
+      (await dayCounts()).get('real-work@example.com 2026-06-12')?.authorId;
+
+    try {
+      commitAs('real-work@example.com', 'Real', '2026-06-12T12:00:00Z', 'one');
+      await sync();
+      expect(await credited()).toBe('user_contribution_real');
+
+      await db
+        .update(schema.repositoryContribution)
+        .set({ authorId: null })
+        .where(eq(schema.repositoryContribution.repositoryId, repositoryId));
+      await sync();
+      expect(await credited()).toBe('user_contribution_real');
+    } finally {
+      for (const id of ['user_contribution_real', 'user_contribution_squatter'])
+        await db.delete(schema.user).where(eq(schema.user.id, id));
+    }
+  });
+
+  it('credits nobody by an unverified primary where addresses are verified', async () => {
+    const strict = await services({ EMAIL_VERIFICATION_ENABLED: 'true' });
+    const strictSync = () =>
+      strict.service.sync({ repositoryId, repoDirectory: gitDir });
+    const user = {
+      id: 'user_contribution_unproven',
+      email: 'unproven@example.com',
+    };
+    await db.insert(schema.user).values({ ...user, name: 'Unproven' });
+    const credited = async () =>
+      (await dayCounts()).get('unproven@example.com 2026-06-13')?.authorId;
+
+    try {
+      commitAs('unproven@example.com', 'Victim', '2026-06-13T12:00:00Z', 'one');
+      await strictSync();
+      expect(await credited()).toBeNull();
+      // The second sync links what the first left, by another query.
+      await strictSync();
+      expect(await credited()).toBeNull();
+      expect(await strict.users.listVerifiedEmails(user)).toEqual([]);
+
+      await db
+        .update(schema.user)
+        .set({ emailVerified: true })
+        .where(eq(schema.user.id, user.id));
+      await strictSync();
+      expect(await credited()).toBe(user.id);
+      expect(await strict.users.listVerifiedEmails(user)).toEqual([user.email]);
+    } finally {
+      await db.delete(schema.user).where(eq(schema.user.id, user.id));
     }
   });
 

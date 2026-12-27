@@ -13,6 +13,7 @@ import {
 import { type RefTransition, ZERO_OID } from '../../lib/git/wal/wal.types.js';
 import { githubOrigins, type GithubOrigins } from '../../lib/github/origins.js';
 import { ownerNameOf } from '../../lib/repositories/access/repository-access.js';
+import { RepositoryAccessService } from '../git/repository-access/repository-access.service.js';
 import { RepositoryMaterializerService } from '../git/materializer/repository-materializer.service.js';
 
 /** Characters a shell reads literally, so an argument made only of them needs no quotes. */
@@ -27,6 +28,7 @@ export class PullRequestHintsService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly materializer: RepositoryMaterializerService,
+    private readonly access: RepositoryAccessService,
     config: ConfigService,
   ) {
     this.origins = githubOrigins(config);
@@ -37,6 +39,7 @@ export class PullRequestHintsService {
     repositoryId: string;
     repoDirectory: string;
     transitions: RefTransition[];
+    pushedBy: string | null;
   }) {
     return this.hints(push).catch((error: unknown) => {
       this.logger.warn(
@@ -50,10 +53,12 @@ export class PullRequestHintsService {
     repositoryId,
     repoDirectory,
     transitions,
+    pushedBy,
   }: {
     repositoryId: string;
     repoDirectory: string;
     transitions: RefTransition[];
+    pushedBy: string | null;
   }): Promise<string[]> {
     const branches = transitions
       .filter(
@@ -71,6 +76,15 @@ export class PullRequestHintsService {
       (branch) => branch !== pushed.defaultBranch,
     );
     if (proposals.length === 0) return [];
+    // A hint would name a parent that has since gone private to someone who cannot read it.
+    if (
+      pushed.parentRepositoryId &&
+      !(
+        pushedBy &&
+        (await this.access.canRead(pushed.parentRepositoryId, pushedBy))
+      )
+    )
+      return [];
     // A fork's branch is proposed to the repository it was forked from, as GitHub does.
     const target = pushed.parentRepositoryId
       ? await this.named(pushed.parentRepositoryId)

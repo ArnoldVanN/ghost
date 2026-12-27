@@ -126,19 +126,18 @@ export class AppPermissionGuard implements CanActivate {
       'read' | 'write',
     ][];
     const allow = (held: AppPermissions) =>
-      levels.every(([name, level]) =>
-        grants(
-          caller.permissions
-            ? commonPermissions(held, caller.permissions)
-            : held,
-          name,
-          level,
-        ),
-      );
+      levels.every(([name, level]) => grants(held, name, level));
 
     const { owner, username, repo } = req.params as Record<string, string>;
     if (!repo) {
-      if (!allow(await this.installations.appPermissions(caller.appId)))
+      const asked = await this.installations.appPermissions(caller.appId);
+      if (
+        !allow(
+          caller.permissions
+            ? commonPermissions(asked, caller.permissions)
+            : asked,
+        )
+      )
         throw new IntegrationForbiddenError();
       return true;
     }
@@ -149,26 +148,16 @@ export class AppPermissionGuard implements CanActivate {
         repo: repo.replace(/\.git$/i, ''),
         requesterId: caller.userId,
       }));
-    const narrowedAway =
-      caller.repositoryIds && !caller.repositoryIds.includes(repository.id);
-    const accepted = narrowedAway
-      ? null
-      : await this.installations.acceptedFor(
-          caller.appId,
-          repository.id,
-          caller.installationId,
-        );
-    if (accepted && allow(accepted)) return true;
+    const held = await this.installations.heldBy(caller, repository.id);
+    if (held && allow(held)) return true;
     if (
-      accepted &&
+      held &&
       (await this.pullRequestsSuffice(
         context,
         req,
         repository.id,
         levels,
-        caller.permissions
-          ? commonPermissions(accepted, caller.permissions)
-          : accepted,
+        held,
       ))
     )
       return true;
@@ -178,7 +167,7 @@ export class AppPermissionGuard implements CanActivate {
       levels.every(([, level]) => level === 'read')
     )
       return true;
-    if (!accepted && repository.visibility === 'private')
+    if (!held && repository.visibility === 'private')
       throw new RepositoryNotFoundError();
     throw new IntegrationForbiddenError();
   }

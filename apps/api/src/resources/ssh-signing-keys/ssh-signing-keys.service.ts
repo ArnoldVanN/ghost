@@ -4,6 +4,7 @@ import { and, eq, type SQL } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 
 import { DATABASE } from '../../database/database.module.js';
+import { holdAppGrant } from '../../lib/oauth-apps/hold-app-grant.js';
 import { isoTimestamp } from '../../lib/db/sql.js';
 import { keyTypeOf, readPublicKey } from '../../lib/git/ssh/public-key.js';
 import {
@@ -45,7 +46,12 @@ export class SshSigningKeysService {
     return key;
   }
 
-  async add(userId: string, line: string, title?: string) {
+  async add(
+    userId: string,
+    line: string,
+    title?: string,
+    oauthClientId?: string | null,
+  ) {
     const key = (() => {
       try {
         return readPublicKey(line);
@@ -54,19 +60,23 @@ export class SshSigningKeysService {
       }
     })();
 
-    const [row] = await this.db
-      .insert(schema.userSshSigningKey)
-      .values({
-        id: `sshsig_${nanoid(16)}`,
-        userId,
-        title:
-          (title ?? key.comment ?? '').trim().slice(0, MAX_TITLE_LENGTH) ||
-          key.type,
-        fingerprint: key.fingerprint,
-        publicKey: key.blob,
-      })
-      .onConflictDoNothing()
-      .returning(columns);
+    const [row] = await this.db.transaction(async (tx) => {
+      if (oauthClientId) await holdAppGrant(tx, oauthClientId, userId);
+      return tx
+        .insert(schema.userSshSigningKey)
+        .values({
+          id: `sshsig_${nanoid(16)}`,
+          userId,
+          title:
+            (title ?? key.comment ?? '').trim().slice(0, MAX_TITLE_LENGTH) ||
+            key.type,
+          fingerprint: key.fingerprint,
+          publicKey: key.blob,
+          oauthClientId,
+        })
+        .onConflictDoNothing()
+        .returning(columns);
+    });
 
     if (!row) throw new SshKeyAlreadyExistsError();
     return { ...row, type: key.type, publicKey: `${key.type} ${key.blob}` };

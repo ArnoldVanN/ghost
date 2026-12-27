@@ -1,3 +1,5 @@
+import type { ThreadTemplatesService } from '../../services/thread-templates/thread-templates.service.js';
+import { ConfigService } from '@nestjs/config';
 import path from 'node:path';
 import { createDatabase, type Database, type Pool, schema } from '@ghost/db';
 import { eq, inArray } from 'drizzle-orm';
@@ -54,12 +56,13 @@ describe.skipIf(!CONNECTION)('the timeline GitHub views translate', () => {
     await migrate(db, { migrationsFolder: MIGRATIONS });
     issues = new IssuesService(
       db,
-      new UsersService(db),
+      new UsersService(db, new ConfigService()),
       new RepositoryAccessService(db),
       new IssueReferencesService(db),
       { atClose: async () => null } as unknown as PullRequestRangesService,
       {} as PullRefsService,
       { close: async () => {} } as unknown as MergedPullReferencesService,
+      {} as ThreadTemplatesService,
     );
   });
 
@@ -121,11 +124,56 @@ describe.skipIf(!CONNECTION)('the timeline GitHub views translate', () => {
         (item) => item.event.type === 'closed',
       )!;
     expect((await closedFor()).event).toMatchObject({
-      sourceIssueId: closer.id,
+      sourceIssueId: null,
+      sourceRepository: null,
+      sourceNumber: null,
       sourceReadable: false,
     });
     expect((await closedFor(STRANGER)).event.sourceReadable).toBe(false);
-    expect((await closedFor(OWNER)).event.sourceReadable).toBe(true);
+    expect((await closedFor(OWNER)).event).toMatchObject({
+      sourceIssueId: closer.id,
+      sourceRepository: 'timeline-owner/secret',
+      sourceNumber: closer.number,
+      sourceReadable: true,
+    });
+  });
+
+  it('names a closing commit only to those who can read where it was pushed', async () => {
+    const closedBy = async (sha: string, from?: typeof repository) => {
+      const issue = await open(repository, `closed by ${sha}`);
+      await db.insert(schema.issueEvent).values({
+        issueId: issue.id,
+        actorId: OWNER,
+        type: 'closed',
+        commitSha: sha,
+      });
+      if (from)
+        await db.insert(schema.issueReference).values({
+          sourceType: 'commit',
+          sourceId: sha,
+          sourceRepositoryId: from.id,
+          targetIssueId: issue.id,
+          closing: true,
+          actorId: OWNER,
+        });
+      return async (requesterId?: string) => {
+        const { event } = (await eventsOf(issue.number, requesterId)).find(
+          (item) => item.event.type === 'closed',
+        )!;
+        return [event.commitSha, event.sourceReadable];
+      };
+    };
+    const own = await closedBy('a'.repeat(40), repository);
+    expect(await own()).toEqual(['a'.repeat(40), true]);
+    const elsewhere = await closedBy('b'.repeat(40), secret);
+    expect(await elsewhere()).toEqual([null, false]);
+    expect(await elsewhere(STRANGER)).toEqual([null, false]);
+    expect(await elsewhere(OWNER)).toEqual(['b'.repeat(40), true]);
+    // Its repository was deleted, which took the reference with it.
+    expect(await (await closedBy('c'.repeat(40)))(OWNER)).toEqual([
+      null,
+      false,
+    ]);
   });
 
   it("lists the repository's events newest first, with their issue numbers", async () => {

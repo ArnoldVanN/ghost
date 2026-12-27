@@ -15,7 +15,7 @@ Log in through the browser:
 gh auth login --hostname api.<domain> --web
 ```
 
-`gh` prints a one-time code and opens `<web>/device`. Sign in to Ghost, enter the code and approve. `gh` receives an API key holding the scopes it asked for. `GitHub CLI` then shows under **Settings → Authorized apps**, where you can revoke it.
+`gh` prints a one-time code and opens `<web>/device`. Sign in to Ghost, enter the code and approve; after 15 minutes signed in, Ghost asks you to sign in again before you approve. `gh` receives an API key holding the scopes it asked for. `GitHub CLI` then shows under **Settings → Authorized apps**, where you can revoke it.
 
 Or create an API key in your account settings and log in with it:
 
@@ -82,7 +82,7 @@ Each of these is run against a real Ghost server by the API's end-to-end suite.
 
 ## What is served
 
-GraphQL at `/api/graphql`:
+GraphQL at `/api/graphql`. A query may hold up to 2,000 fields, nest 25 deep, and ask for 500,000 nodes, counted as GitHub counts them by multiplying `first` and `last`:
 
 - Queries: `viewer`, `user`, `organization`, `repositoryOwner`, `repository`, `node`, `nodes`, `search(type: ISSUE)`, across every repository the token can read unless the query names one with `repo:`
 - Types: `User`, `Organization`, `Repository`, `Ref`, `Label`, `Issue`, `IssueComment`, `PullRequest` (with `reviewRequests`, `files`, `commits`, `reviews`, `latestReviews`, `reviewDecision`, `mergeable`, `mergeStateStatus`, `mergeCommit`, `mergedBy`, `baseRefOid`, `potentialMergeCommit`, `fullDatabaseId` and `closingIssuesReferences`), `PullRequestReview` (with `onBehalfOf`), `ReviewRequest`, `PullRequestCommit`, `Commit`, `PullRequestChangedFile`, `Release`
@@ -174,7 +174,7 @@ The tool sends users to `https://api.<domain>/login/oauth/authorize` and exchang
 - **Enable device flow** lets the tool use the device flow, as `gh` does. It is off by default.
 - Deleting an app revokes its keys for every user. Deleting an organization deletes its apps and their keys.
 - A **Verified** check on the approval page means the instance's operators vouch for the app. Only an operator sets it, through `oauth_client.metadata.verified` in the database. `gh` is verified.
-- Under **Settings → Authorized apps**, users see every app holding a key for their account, `gh` included, and revoke it. Revoking deletes their keys for that app, and the app asks for consent again next time.
+- Under **Settings → Authorized apps**, users see every app holding a key for their account, `gh` included, and revoke it. Revoking deletes their keys for that app and the SSH and signing keys it added, and the app asks for consent again next time.
 - An organization can restrict OAuth apps under `<web>/<org>/settings/oauth-app-access`, as GitHub's "OAuth app access restrictions" do. While restrictions are on, a key issued to an OAuth app reaches none of the organization's repositories, over GraphQL, REST or git, until an admin approves the app: the repository answers as if it did not exist, and creating a repository in the organization is refused. `gh`, other apps built into Ghost and the organization's own apps are always allowed, and keys made in Ghost's settings are not affected. Members ask for an app on the approval screen or under **Settings → Authorized apps**; admins approve or deny it, and revoking an approval blocks the app again on its next request, refreshed keys included.
 
 ## Known differences
@@ -204,7 +204,7 @@ The tool sends users to `https://api.<domain>/login/oauth/authorize` and exchang
 - `state_reason` is accepted and not stored; a closed issue answers `completed`.
 - A comment's `html_url` ends in `#issuecomment-` and Ghost's id for the comment, not its integer id, so the link opens on the comment in Ghost.
 - `PUT /issues/:number/labels` with a bare string body is refused: Ghost only parses JSON objects and arrays.
-- `GET /assignees` lists the owner, collaborators and organization members. `GET /assignees/:assignee` answers 204 for any user, as Ghost lets anyone be assigned.
+- `GET /assignees` lists the owner, collaborators and organization members. `GET /assignees/:assignee` answers 204 for anyone with a role on the repository. On one issue, its author and commenters can be assigned too.
 - `documentation_url` in REST errors always points at `https://docs.github.com/rest`.
 - No auto-merge, merge queue or branch protection: `autoMergeRequest` is null, and `reviewDecision` is `APPROVED`, `CHANGES_REQUESTED` or null, never `REVIEW_REQUIRED`.
 - `maintainerCanModify` is always false. A pull request's base branch can be changed unless it is in a stack, which moves only with its stack.

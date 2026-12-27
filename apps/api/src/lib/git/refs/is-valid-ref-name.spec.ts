@@ -76,6 +76,20 @@ describe('isWellFormedRef', () => {
     }
   });
 
+  it('refuses a component whose lock file would not fit a 255-byte file name', () => {
+    expect(isWellFormedRef(`refs/heads/${'a'.repeat(250)}`)).toBe(true);
+    expect(isWellFormedRef(`refs/heads/${'a'.repeat(251)}`)).toBe(false);
+    expect(isWellFormedRef(`refs/heads/${'é'.repeat(126)}`)).toBe(false);
+    expect(isWellFormedRef(`refs/heads/x/${'a'.repeat(251)}/y`)).toBe(false);
+  });
+
+  it('refuses a ref too long to be a path, however short its components', () => {
+    const nested = (length: number) =>
+      `refs/heads/${'a/'.repeat(length)}`.slice(0, length - 1) + 'a';
+    expect(isWellFormedRef(nested(1024))).toBe(true);
+    expect(isWellFormedRef(nested(1025))).toBe(false);
+  });
+
   it('only accepts refs under refs/', () => {
     for (const ref of ['HEAD', 'main', '@', 'heads/main']) {
       expect(isWellFormedRef(ref)).toBe(false);

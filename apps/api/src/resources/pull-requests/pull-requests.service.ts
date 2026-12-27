@@ -134,6 +134,7 @@ const pullRequestColumns = {
   headRef: schema.pullRequest.headRef,
   headSha: schema.pullRequest.headSha,
   headPushedById: schema.pullRequest.headPushedById,
+  headPushedSha: schema.pullRequest.headPushedSha,
   mergeCommitSha: schema.pullRequest.mergeCommitSha,
   closedBaseSha: schema.pullRequest.closedBaseSha,
   pullRefsBlocked: schema.pullRequest.pullRefsBlocked,
@@ -230,6 +231,7 @@ export class PullRequestsService {
           headSha,
           // Who pushed the branch before the request existed is unknown, so the opener stands in.
           headPushedById: requesterId,
+          headPushedSha: headSha,
           draft: body.draft ?? false,
         });
         await recordCommitEvents(tx, {

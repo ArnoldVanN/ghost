@@ -1,16 +1,7 @@
+import { holdsRoleOn } from '../../lib/repositories/access/holds-role-on.js';
 import { type Database, schema } from '@ghost/db';
 import { Inject, Injectable } from '@nestjs/common';
-import {
-  and,
-  asc,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  ne,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 
 import { accountStartsWith } from '../../lib/users/account-starts-with.js';
 import { DATABASE } from '../../database/database.module.js';
@@ -27,10 +18,7 @@ import {
   ReviewerNotFoundError,
   TooManyReviewersError,
 } from '../../lib/pull-requests/pull-requests.errors.js';
-import {
-  basePermissionOf,
-  holdsOrganizationRole,
-} from '../../lib/repositories/access/repository-access.js';
+import {} from '../../lib/repositories/access/repository-access.js';
 import { RepositoryAccessService } from '../../services/git/repository-access/repository-access.service.js';
 import {
   type PullRequestRef,
@@ -105,61 +93,7 @@ export class ReviewRequestsService {
           and(
             accountStartsWith(typed),
             ne(schema.user.id, pullRequest.authorId),
-            or(
-              base.organizationId
-                ? undefined
-                : eq(schema.user.id, base.ownerId),
-              inArray(
-                schema.user.id,
-                this.db
-                  .select({ id: schema.repositoryCollaborator.userId })
-                  .from(schema.repositoryCollaborator)
-                  .where(
-                    and(
-                      eq(schema.repositoryCollaborator.repositoryId, base.id),
-                      isNotNull(schema.repositoryCollaborator.acceptedAt),
-                    ),
-                  ),
-              ),
-              inArray(
-                schema.user.id,
-                this.db
-                  .select({ id: schema.teamMember.userId })
-                  .from(schema.teamMember)
-                  .innerJoin(
-                    schema.repositoryTeam,
-                    eq(schema.repositoryTeam.teamId, schema.teamMember.teamId),
-                  )
-                  .where(eq(schema.repositoryTeam.repositoryId, base.id)),
-              ),
-              base.organizationId
-                ? inArray(
-                    schema.user.id,
-                    this.db
-                      .select({ id: schema.member.userId })
-                      .from(schema.member)
-                      .where(
-                        and(
-                          eq(schema.member.organizationId, base.organizationId),
-                          or(
-                            holdsOrganizationRole(schema.member.role, [
-                              'owner',
-                              'admin',
-                            ]),
-                            and(
-                              holdsOrganizationRole(schema.member.role, [
-                                'member',
-                              ]),
-                              isNotNull(
-                                basePermissionOf(schema.member.organizationId),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  )
-                : undefined,
-            ),
+            holdsRoleOn(this.db, base),
           ),
         )
         .orderBy(asc(schema.user.username))

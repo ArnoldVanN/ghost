@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { runWithEndpointContext } from '@better-auth/core/context';
 import { createDatabase, type Database, type Pool, schema } from '@ghost/db';
-import { eq, inArray } from 'drizzle-orm';
+import { count, eq, inArray } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -19,6 +19,8 @@ const OTHER_EXTRA = 'auth-spec-other-extra@example.com';
 const EXTRA = 'auth-spec-extra@example.com';
 const UNVERIFIED = 'auth-spec-unverified@example.com';
 const PASSWORD = 'correct horse battery staple';
+/** The GitHub CLI's client, which every instance is seeded with. */
+const GH = '178c6fc778ccc68e1d6a';
 
 // Needs a throwaway Postgres; the suite is skipped without one.
 describe.skipIf(!CONNECTION)('createAuth with extra addresses', () => {
@@ -114,6 +116,19 @@ describe.skipIf(!CONNECTION)('createAuth with extra addresses', () => {
     await expect(
       auth.api.changeEmail({ body: { newEmail: OTHER_EXTRA }, headers }),
     ).rejects.toThrow(/already taken/i);
+  });
+
+  it('refuses a sign-up with an address another account has confirmed, and only that', async () => {
+    const signUp = (email: string) =>
+      auth.api.signUpEmail({
+        body: { name: 'Squatter', email, password: PASSWORD },
+      });
+    await expect(signUp(OTHER_EXTRA.toUpperCase())).rejects.toThrow(
+      /already taken/i,
+    );
+    // Unconfirmed, the address is only a claim, which must not keep its owner out.
+    const { user } = await signUp(UNVERIFIED);
+    await db.delete(schema.user).where(eq(schema.user.id, user.id));
   });
 
   it('refuses to change to an unconfirmed address of its own', async () => {
@@ -323,6 +338,36 @@ describe.skipIf(!CONNECTION)('createAuth minting access tokens', () => {
     expect((await mint()).status).toBe(200);
   });
 
+  it('stops at a hundred tokens, not counting those apps were given', async () => {
+    const row = (id: string, metadata: string | null) => ({
+      id,
+      referenceId: userId,
+      key: `hash-${id}`,
+      metadata,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const [{ made }] = await db
+      .select({ made: count() })
+      .from(schema.apikey)
+      .where(eq(schema.apikey.referenceId, userId));
+    await db
+      .insert(schema.apikey)
+      .values([
+        row('spec-app-key', JSON.stringify({ oauthClientId: GH })),
+        ...Array.from({ length: 99 - made }, (_, i) =>
+          row(`spec-key-${i}`, null),
+        ),
+      ]);
+    expect((await mint()).status).toBe(200);
+    const refused = await mint();
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({
+      code: 'TOO_MANY_ACCESS_TOKENS',
+    });
+    await db.delete(schema.apikey).where(eq(schema.apikey.referenceId, userId));
+  });
+
   it('asks a session older than 15 minutes to sign in again', async () => {
     await db
       .update(schema.session)
@@ -333,10 +378,121 @@ describe.skipIf(!CONNECTION)('createAuth minting access tokens', () => {
     expect(await response.json()).toMatchObject({ code: 'SESSION_NOT_FRESH' });
   });
 
+  it('asks an old session to sign in again before approving a device', async () => {
+    const age = (minutes: number) =>
+      db
+        .update(schema.session)
+        .set({ createdAt: new Date(Date.now() - minutes * 60 * 1000) })
+        .where(eq(schema.session.userId, userId));
+    const call = (route: string, body?: object) =>
+      auth.handler(
+        new Request(`http://localhost:3001/api/auth${route}`, {
+          method: body ? 'POST' : 'GET',
+          headers: {
+            cookie,
+            origin: 'http://localhost:3001',
+            'content-type': 'application/json',
+          },
+          body: body && JSON.stringify(body),
+        }),
+      );
+    const claim = async () => {
+      const { user_code } = await auth.api.deviceCode({
+        body: { client_id: GH, scope: 'repo' },
+      });
+      expect((await call(`/device?user_code=${user_code}`)).status).toBe(200);
+      return { userCode: user_code };
+    };
+    await age(16);
+    const refused = await call('/device/approve', await claim());
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'SESSION_NOT_FRESH' });
+    // Turning an app away needs no proof of who is asking.
+    expect((await call('/device/deny', await claim())).status).toBe(200);
+
+    await age(0);
+    expect((await call('/device/approve', await claim())).status).toBe(200);
+  });
+
+  it('asks an old session to sign in again before consenting to an app, not before refusing one', async () => {
+    const consent = (accept: boolean) =>
+      auth.handler(
+        new Request('http://localhost:3001/api/auth/oauth2/consent', {
+          method: 'POST',
+          headers: {
+            cookie,
+            origin: 'http://localhost:3001',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ accept, oauth_query: 'client_id=none' }),
+        }),
+      );
+    await db
+      .update(schema.session)
+      .set({ createdAt: new Date(Date.now() - 16 * 60 * 1000) })
+      .where(eq(schema.session.userId, userId));
+    expect(await (await consent(true)).json()).toMatchObject({
+      code: 'SESSION_NOT_FRESH',
+    });
+    expect(await (await consent(false)).json()).not.toMatchObject({
+      code: 'SESSION_NOT_FRESH',
+    });
+  });
+
   it('mints server-side keys whatever the session age', async () => {
     const created = await auth.api.createApiKey({
       body: { userId, name: 'server' },
     });
     expect(created.key).toMatch(/^ghost_pat_/);
+  });
+});
+
+describe.skipIf(!CONNECTION)('createAuth resetting a password', () => {
+  const EMAIL = 'auth-spec-reset@example.com';
+  let db: Database;
+  let pool: Pool;
+
+  beforeAll(async () => {
+    ({ db, pool } = createDatabase({ connectionString: CONNECTION }));
+    await migrate(db, { migrationsFolder: MIGRATIONS });
+    await db.delete(schema.user).where(eq(schema.user.email, EMAIL));
+  });
+
+  afterAll(async () => {
+    await db.delete(schema.user).where(eq(schema.user.email, EMAIL));
+    await pool.end();
+  });
+
+  it('signs out every session the account had', async () => {
+    let link = '';
+    const auth = createAuth(db, {
+      secret: 'auth-spec-secret-auth-spec-secret',
+      baseURL: 'http://localhost:3001',
+      sendResetPassword: async ({ url }) => {
+        link = url;
+      },
+    });
+    await auth.api.signUpEmail({
+      body: { name: 'Reset Spec', email: EMAIL, password: PASSWORD },
+    });
+    const { user } = await auth.api.signInEmail({
+      body: { email: EMAIL, password: PASSWORD },
+    });
+    // Read from the table: asking Better Auth for a session stores a signing key under this spec's secret, which the end-to-end suite, sharing the database in CI, could not decrypt.
+    const sessions = () =>
+      db
+        .select({ id: schema.session.id })
+        .from(schema.session)
+        .where(eq(schema.session.userId, user.id));
+    expect(await sessions()).not.toEqual([]);
+
+    await auth.api.requestPasswordReset({ body: { email: EMAIL } });
+    await auth.api.resetPassword({
+      body: {
+        token: new URL(link).pathname.split('/').at(-1)!,
+        newPassword: `${PASSWORD} again`,
+      },
+    });
+    expect(await sessions()).toEqual([]);
   });
 });

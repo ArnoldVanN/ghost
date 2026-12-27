@@ -1,5 +1,6 @@
 "use client";
 
+import { isReauthenticationRequiredError } from "@better-auth-ui/core";
 import { useSession } from "@better-auth-ui/react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -24,18 +25,24 @@ export function ConsentForm({
   const { data: session } = useSession(authClient);
   const decide = useMutation({
     mutationFn: async (accept: boolean) => {
-      const { data, error } = await authClient.$fetch<{ url: string }>(
-        "/oauth2/consent",
-        {
-          method: "POST",
-          body: { accept, oauth_query: window.location.search.slice(1) },
-        },
-      );
-      if (error) throw new Error(error.message ?? "Authorization failed");
+      const { data, error } = await authClient.$fetch<
+        { url: string },
+        { message?: string; code?: string }
+      >("/oauth2/consent", {
+        method: "POST",
+        body: { accept, oauth_query: window.location.search.slice(1) },
+      });
+      if (error)
+        throw Object.assign(
+          new Error(error.message ?? "Authorization failed"),
+          { code: error.code },
+        );
       return data.url;
     },
     onSuccess: (url) => window.location.assign(url),
-    onError: (error) => toast.error(error.message),
+    onError: (error) => {
+      if (!isReauthenticationRequiredError(error)) toast.error(error.message);
+    },
   });
 
   if (!session) return <OauthApprovalSkeleton />;
@@ -49,6 +56,7 @@ export function ConsentForm({
       denyLabel="Cancel"
       isApproving={decide.isPending && decide.variables}
       isDenying={decide.isPending && !decide.variables}
+      needsReauthentication={isReauthenticationRequiredError(decide.error)}
       onApprove={() => decide.mutate(true)}
       onDeny={() => decide.mutate(false)}
     />

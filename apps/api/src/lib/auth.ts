@@ -14,6 +14,7 @@ import {
   APIError,
   createAuthMiddleware,
   getSessionFromCtx,
+  isAPIError,
 } from 'better-auth/api';
 import {
   deviceAuthorization,
@@ -22,7 +23,7 @@ import {
   twoFactor,
   username,
 } from 'better-auth/plugins';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { deleteApps } from './apps/delete-apps.js';
 import { callbackMatches } from './github/callback.js';
@@ -33,6 +34,7 @@ import {
 } from './github/oauth-apps.js';
 import { ACCESS_TOKEN_EXPIRES_IN } from './github/refresh-tokens.js';
 import { KNOWN_SCOPES, NO_SCOPE } from './github/scopes.js';
+import { deleteAppSshKeys } from './oauth-apps/delete-app-ssh-keys.js';
 
 export type AuthConfig = {
   secret: string;
@@ -71,6 +73,11 @@ export type AuthConfig = {
     newEmail: string;
     url: string;
   }) => Promise<void>;
+  /** Counts failed password sign-ins against the account they were for, whatever address they came from. */
+  failedSignIns?: {
+    exhausted: (account: string) => Promise<boolean>;
+    record: (account: string) => Promise<void>;
+  };
   /** Origin of the web app, which owns the verify and reset forms. */
   webAppUrl?: string;
   /** Set when a GitHub OAuth app is configured: people sign in and up with it, and imports read with its token. */
@@ -91,14 +98,49 @@ export function withWebCallback(url: string, webAppUrl?: string): string {
 /** `Authorization: token|Bearer <key>`, the two schemes gh and other GitHub clients send. */
 export const AUTHORIZATION_TOKEN = /^(?:token|bearer)\s+(\S+)$/i;
 
-/** How recent a sign-in must be to create an access token from the browser. */
+/** How recent a sign-in must be to create an access token from the browser, or let an app have one. */
 const KEY_REAUTH_WINDOW_MS = 15 * 60 * 1000;
+
+/** Access tokens one account may make in settings, far past what anyone keeps track of. */
+const MAX_ACCESS_TOKENS = 100;
+
+const PASSWORD_SIGN_IN_PATHS = ['/sign-in/email', '/sign-in/username'];
+
+/** What failed sign-ins are counted under: the account, however the body names it, or the name itself when nobody has it, so a refusal does not tell the two apart. */
+async function signInAccount(db: Database, ctx: { body?: unknown }) {
+  const body = ctx.body as { email?: unknown; username?: unknown } | undefined;
+  const given = body?.email ?? body?.username;
+  const name = typeof given === 'string' ? given.trim().toLowerCase() : '';
+  const [account] = await db
+    .select({ id: schema.user.id })
+    .from(schema.user)
+    .where(
+      body?.email === undefined
+        ? eq(sql`lower(${schema.user.username})`, name)
+        : or(
+            eq(sql`lower(${schema.user.email})`, name),
+            inArray(
+              schema.user.id,
+              db
+                .select({ id: schema.userEmail.userId })
+                .from(schema.userEmail)
+                .where(
+                  and(
+                    eq(schema.userEmail.email, name),
+                    eq(schema.userEmail.verified, true),
+                  ),
+                ),
+            ),
+          ),
+    );
+  return account?.id ?? `name:${name.slice(0, 320)}`;
+}
 
 /** Endpoints that take an address in the body and look a user up by it. */
 const EMAIL_LOOKUP_PATHS = ['/sign-in/email', '/request-password-reset'];
 
 /** Swaps an account's verified extra address for the `user.email` Better Auth knows (unverified ones must not let anyone sign in as the owner), and makes the organization slug check refuse a name a user or a route holds. */
-function beforeAuthHooks(db: Database) {
+function beforeAuthHooks(db: Database, config: AuthConfig) {
   return createAuthMiddleware(async (ctx) => {
     if (ctx.path === '/organization/check-slug') {
       const body = ctx.body as { slug?: unknown } | undefined;
@@ -106,19 +148,53 @@ function beforeAuthHooks(db: Database) {
       return;
     }
 
-    // A key outlives the session and skips 2FA, so minting one from the browser needs a recent sign-in; server-side mints (OAuth apps, imports) carry no request.
-    if (ctx.path === '/api-key/create' && ctx.request) {
+    // A key outlives the session and skips 2FA, so minting one from the browser needs a recent sign-in, and so does approving an app, which ends in a key too. Server-side mints (OAuth apps, imports) carry no request.
+    if (
+      ctx.request &&
+      (ctx.path === '/api-key/create' ||
+        ctx.path === '/device/approve' ||
+        (ctx.path === '/oauth2/consent' &&
+          (ctx.body as { accept?: unknown } | undefined)?.accept !== false))
+    ) {
       const session = await getSessionFromCtx(ctx);
       const age = session
         ? Date.now() - new Date(session.session.createdAt).getTime()
         : 0;
       if (age > KEY_REAUTH_WINDOW_MS) {
         throw APIError.from('FORBIDDEN', {
-          message: 'Sign in again to create an access token',
+          message:
+            ctx.path === '/api-key/create'
+              ? 'Sign in again to create an access token'
+              : 'Sign in again to authorize an app',
           code: 'SESSION_NOT_FRESH',
         });
       }
+      if (ctx.path === '/api-key/create' && session) {
+        const [made] = await db
+          .select({ count: count() })
+          .from(schema.apikey)
+          .where(
+            and(
+              eq(schema.apikey.referenceId, session.user.id),
+              isNull(keyOauthClientId),
+            ),
+          );
+        if (made!.count >= MAX_ACCESS_TOKENS)
+          throw APIError.from('UNPROCESSABLE_ENTITY', {
+            message: `An account can hold ${MAX_ACCESS_TOKENS} access tokens; delete one you no longer use first`,
+            code: 'TOO_MANY_ACCESS_TOKENS',
+          });
+      }
       return;
+    }
+
+    if (ctx.request && PASSWORD_SIGN_IN_PATHS.includes(ctx.path)) {
+      if (await config.failedSignIns?.exhausted(await signInAccount(db, ctx)))
+        throw APIError.from('TOO_MANY_REQUESTS', {
+          message:
+            'Too many failed sign-ins for this account; try again in a minute',
+          code: 'TOO_MANY_FAILED_SIGN_INS',
+        });
     }
 
     if (ctx.path === '/change-email') {
@@ -159,18 +235,18 @@ function beforeAuthHooks(db: Database) {
   });
 }
 
+const emailTaken = () =>
+  APIError.from('UNPROCESSABLE_ENTITY', {
+    message: 'That email address is already taken',
+    code: 'EMAIL_ALREADY_TAKEN',
+  });
+
 /** Better Auth checks uniqueness against `user.email` alone, so without this a change-email could take an address another account verified as an extra. Claiming the account's own extra drops that row instead. */
 async function assertEmailAvailable(
   db: Database,
   email: string,
   userId: string | null,
 ) {
-  const taken = () =>
-    APIError.from('UNPROCESSABLE_ENTITY', {
-      message: 'That email address is already taken',
-      code: 'EMAIL_ALREADY_TAKEN',
-    });
-
   const [[primaryOwner], [extraOwner]] = await Promise.all([
     db
       .select({ id: schema.user.id })
@@ -186,9 +262,9 @@ async function assertEmailAvailable(
       .where(eq(schema.userEmail.email, email)),
   ]);
 
-  if (primaryOwner && primaryOwner.id !== userId) throw taken();
+  if (primaryOwner && primaryOwner.id !== userId) throw emailTaken();
   if (!extraOwner) return null;
-  if (extraOwner.userId !== userId) throw taken();
+  if (extraOwner.userId !== userId) throw emailTaken();
 
   if (!extraOwner.verified) {
     throw APIError.from('UNPROCESSABLE_ENTITY', {
@@ -264,8 +340,16 @@ async function assertNameFree(
 }
 
 /** Better Auth's username availability check knows only users; an organization's slug or a route name is just as taken. */
-function afterAuthHooks(db: Database) {
+function afterAuthHooks(db: Database, config: AuthConfig) {
   return createAuthMiddleware(async (ctx) => {
+    if (
+      ctx.request &&
+      PASSWORD_SIGN_IN_PATHS.includes(ctx.path) &&
+      isAPIError(ctx.context.returned) &&
+      ctx.context.returned.statusCode === 401
+    )
+      await config.failedSignIns?.record(await signInAccount(db, ctx));
+
     if (ctx.path !== '/is-username-available') return;
 
     const returned = ctx.context.returned as { available?: unknown } | null;
@@ -418,12 +502,27 @@ export function createAuth(db: Database, config: AuthConfig) {
         disableImplicitLinking: true,
       },
     },
-    hooks: { before: beforeAuthHooks(db), after: afterAuthHooks(db) },
+    hooks: {
+      before: beforeAuthHooks(db, config),
+      after: afterAuthHooks(db, config),
+    },
     databaseHooks: {
       user: {
         create: {
           before: async (data) => {
             await assertNameFree(db, data.username, 'username');
+
+            // Better Auth looks for the address among primaries alone. An extra nobody confirmed does not count, or adding an address would keep its owner from signing up.
+            const [extra] = await db
+              .select({ id: schema.userEmail.id })
+              .from(schema.userEmail)
+              .where(
+                and(
+                  eq(schema.userEmail.email, data.email.trim().toLowerCase()),
+                  eq(schema.userEmail.verified, true),
+                ),
+              );
+            if (extra) throw emailTaken();
           },
         },
         update: {
@@ -469,6 +568,8 @@ export function createAuth(db: Database, config: AuthConfig) {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: Boolean(config.sendVerificationEmail),
+      // Whoever resets a password may be shutting out someone who already got in.
+      revokeSessionsOnPasswordReset: true,
       sendResetPassword: config.sendResetPassword
         ? async ({ user, url }) =>
             config.sendResetPassword!({
@@ -559,7 +660,7 @@ export function createAuth(db: Database, config: AuthConfig) {
               .values({ organizationId: organization.id })
               .onConflictDoNothing();
           },
-          // `referenceId` has no foreign key, so the organization's OAuth apps and the keys they minted go here.
+          // `referenceId` has no foreign key, so the organization's OAuth apps and the keys they minted or added go here.
           afterDeleteOrganization: async ({ organization }) => {
             const apps = await db
               .delete(schema.oauthClient)
@@ -570,6 +671,7 @@ export function createAuth(db: Database, config: AuthConfig) {
               await db
                 .delete(schema.apikey)
                 .where(inArray(keyOauthClientId, clientIds));
+              await deleteAppSshKeys(db, clientIds);
             }
             await config.onOrganizationDeleted?.(organization.id, clientIds);
           },

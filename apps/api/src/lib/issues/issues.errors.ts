@@ -9,6 +9,16 @@ export class IssueNotFoundError extends DomainError {
   }
 }
 
+export class AssigneeNotEligibleError extends DomainError {
+  status: number = HttpStatus.UNPROCESSABLE_ENTITY;
+
+  constructor(username: string) {
+    super(
+      `${username} cannot be assigned: they have no role on this repository`,
+    );
+  }
+}
+
 export class IssueEventNotFoundError extends DomainError {
   status: number = HttpStatus.NOT_FOUND;
 

@@ -1,10 +1,12 @@
 import { type Database, schema } from '@ghost/db';
 import type { AppPermissions } from '@ghost/permissions';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import { DATABASE } from '../../database/database.module.js';
 import type { AppInstallationCaller } from '../../github/auth/github-request.js';
+import { permissionsHeldOn } from '../../lib/apps/permissions-held-on.js';
+import type { UserToServerCaller } from '../../lib/apps/user-token-context.js';
 import { withMetadata } from '../../lib/apps/permissions.js';
 import { installationCovers } from '../../lib/repositories/access/repository-access.js';
 
@@ -32,27 +34,9 @@ export class InstallationAccessService {
     return row !== undefined;
   }
 
-  /** The permissions accepted by the live installation of `appId` that covers the repository, or null when none does: what a `ghu_` token of that app may use there. A scoped token passes the one installation it is limited to. */
-  async acceptedFor(
-    appId: string,
-    repositoryId: string,
-    installationId: string | null = null,
-  ): Promise<AppPermissions | null> {
-    const [row] = await this.db
-      .select({ permissions: schema.appInstallation.permissions })
-      .from(schema.repository)
-      .innerJoin(schema.appInstallation, installationCovers(schema.repository))
-      .where(
-        and(
-          eq(schema.repository.id, repositoryId),
-          eq(schema.appInstallation.appId, appId),
-          isNull(schema.appInstallation.suspendedAt),
-          installationId === null
-            ? undefined
-            : eq(schema.appInstallation.id, installationId),
-        ),
-      );
-    return row?.permissions ?? null;
+  /** What a `ghu_` token may do on the repository; see `permissionsHeldOn`. */
+  heldBy(caller: UserToServerCaller, repositoryId: string) {
+    return permissionsHeldOn(this.db, caller, repositoryId);
   }
 
   /** What the app asked for, with `metadata: read`: the most a `ghu_` token may use away from any repository. */

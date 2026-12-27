@@ -17,6 +17,14 @@ export class RepositoryAlreadyForkedError extends DomainError {
   }
 }
 
+export class PublicForkOfPrivateRepositoryError extends DomainError {
+  status: number = HttpStatus.UNPROCESSABLE_ENTITY;
+
+  constructor() {
+    super('A fork of a private repository must stay private');
+  }
+}
+
 export class CannotForkOwnRepositoryError extends DomainError {
   status: number = HttpStatus.CONFLICT;
 

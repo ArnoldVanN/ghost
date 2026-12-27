@@ -13,7 +13,7 @@ The listener is <Source path="apps/api/src/services/git/ssh/ssh-server.service.t
 
 ## Keys, and only keys
 
-SSH authenticates the **connection**, before any repository or command is known. OpenSSH tries the `none` method first and offers a key only once refused, so a server that accepted `none` would never learn who the user is. Therefore: **publickey or nothing**. The key names the account; the login name is ignored, which is why every URL uses `git@`.
+SSH authenticates the **connection**, before any repository or command is known. OpenSSH tries the `none` method first and offers a key only once refused, so a server that accepted `none` would never learn who the user is. Therefore: **publickey or nothing**. The key names the account; the login name is ignored, which is why every URL uses `git@`. A connection has 30 seconds to log in, and past a hundred still trying, the one that has waited longest is closed.
 
 Anonymous clone lives on HTTP, where it is cacheable and where the push probe has somewhere to happen.
 

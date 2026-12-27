@@ -128,9 +128,9 @@ Full guide: [`apps/docs/content/docs/self-hosting/index.mdx`](apps/docs/content/
 Needs Bun and Docker.
 
 ```sh
+cp .env.example .env      # set BETTER_AUTH_SECRET, WEB_API_SECRET and GRAFANA_PASSWORD, the rest matches compose
 docker compose up -d      # Postgres, Redis, RustFS, and the ghost bucket
 bun install
-cp .env.example .env      # set BETTER_AUTH_SECRET, the rest matches compose
 bun run db:migrate
 bun run dev
 ```

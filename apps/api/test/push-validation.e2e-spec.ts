@@ -83,6 +83,54 @@ describe.skipIf(!hasBackends)('pushes the log could not replay', () => {
     if (work) rmSync(work, { recursive: true, force: true });
   });
 
+  it('refuses a branch name too long for a file, and the repository still clones', async () => {
+    await expect(
+      run('push', '-q', remote(), `main:refs/heads/${'a'.repeat(251)}`),
+    ).rejects.toThrow(/git refuses this name/);
+    expect(await stillClones()).toBe(first);
+
+    const longest = `refs/heads/${'a'.repeat(250)}`;
+    await run('push', '-q', remote(), `main:${longest}`);
+    expect(await stillClones()).toBe(first);
+    await run('push', '-q', remote(), `:${longest}`);
+  });
+
+  it('refuses a push from someone who may only read, however its path is spelled', async () => {
+    const command = `${'0'.repeat(40)} ${first} refs/heads/intruder\0report-status\n`;
+    const line = `${(Buffer.byteLength(command) + 4).toString(16).padStart(4, '0')}${command}`;
+    const reader = await signUp(app, `pushreader${Date.now()}`);
+    const credentials = {
+      anonymous: undefined,
+      reader: `Basic ${Buffer.from(`x:${reader.key}`).toString('base64')}`,
+    };
+    for (const [who, authorization] of Object.entries(credentials))
+      for (const route of [
+        'git-receive-pack',
+        'git-receive-pack/',
+        'GIT-RECEIVE-PACK',
+        'Git-Receive-Pack/',
+      ]) {
+        const { status } = await fetch(
+          `${origin}/${username}/${repo}/${route}`,
+          {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/x-git-receive-pack-request',
+              ...(authorization && { authorization }),
+            },
+            body: `${line}0000`,
+          },
+        );
+        expect([who, route, status]).toEqual([
+          who,
+          route,
+          authorization ? 403 : 401,
+        ]);
+      }
+    const { stdout } = await run('ls-remote', remote());
+    expect(stdout).not.toContain('intruder');
+  });
+
   it('refuses a ref at an object the push never carried, and the repository still clones', async () => {
     const emptyPack = Buffer.concat([
       Buffer.from('PACK'),

@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 
 import { DATABASE } from '../../database/database.module.js';
+import { holdAppGrant } from '../../lib/oauth-apps/hold-app-grant.js';
 import { keyTypeOf, readPublicKey } from '../../lib/git/ssh/public-key.js';
 import { isoTimestamp } from '../../lib/db/sql.js';
 import type { ListSshKeysResponseDTO, SshKeyDTO } from './dto/ssh-key.dto.js';
@@ -45,7 +46,8 @@ export class SshKeysService {
     userId: string,
     line: string,
     title?: string,
-    oauthClientId?: string | null,
+    /** The OAuth app adding the key, and the scopes of the token it adds it with. */
+    app?: { clientId: string; scopes: readonly string[] },
   ): Promise<SshKeyDTO> {
     const key = (() => {
       try {
@@ -55,26 +57,30 @@ export class SshKeysService {
       }
     })();
 
-    const [row] = await this.db
-      .insert(schema.userSshKey)
-      .values({
-        id: `ssh_${nanoid(16)}`,
-        userId,
-        title:
-          (title ?? key.comment ?? '').trim().slice(0, MAX_TITLE_LENGTH) ||
-          key.type,
-        fingerprint: key.fingerprint,
-        publicKey: key.blob,
-        oauthClientId,
-      })
-      .onConflictDoNothing()
-      .returning({
-        id: schema.userSshKey.id,
-        title: schema.userSshKey.title,
-        fingerprint: schema.userSshKey.fingerprint,
-        lastUsedAt: isoTimestamp(schema.userSshKey.lastUsedAt),
-        createdAt: isoTimestamp(schema.userSshKey.createdAt),
-      });
+    const [row] = await this.db.transaction(async (tx) => {
+      if (app?.clientId) await holdAppGrant(tx, app.clientId, userId);
+      return tx
+        .insert(schema.userSshKey)
+        .values({
+          id: `ssh_${nanoid(16)}`,
+          userId,
+          title:
+            (title ?? key.comment ?? '').trim().slice(0, MAX_TITLE_LENGTH) ||
+            key.type,
+          fingerprint: key.fingerprint,
+          publicKey: key.blob,
+          oauthClientId: app?.clientId,
+          oauthScopes: app && [...app.scopes],
+        })
+        .onConflictDoNothing()
+        .returning({
+          id: schema.userSshKey.id,
+          title: schema.userSshKey.title,
+          fingerprint: schema.userSshKey.fingerprint,
+          lastUsedAt: isoTimestamp(schema.userSshKey.lastUsedAt),
+          createdAt: isoTimestamp(schema.userSshKey.createdAt),
+        });
+    });
 
     // A fingerprint belongs to one account, so a clash is someone else's key - or this account adding the same one twice.
     if (!row) throw new SshKeyAlreadyExistsError();
@@ -103,6 +109,7 @@ export class SshKeysService {
         username: schema.user.username,
         publicKey: schema.userSshKey.publicKey,
         oauthClientId: schema.userSshKey.oauthClientId,
+        oauthScopes: schema.userSshKey.oauthScopes,
         legacy: schema.userSshKey.legacy,
       })
       .from(schema.userSshKey)

@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { PullRefsModule } from '../../pull-refs/pull-refs.module.js';
 import { RepositoryAccessService } from '../../services/git/repository-access/repository-access.service.js';
 import { UsersService } from '../../services/users/users.service.js';
+import { ThreadTemplatesModule } from '../thread-templates/thread-templates.module.js';
 import { IssuesController } from './issues.controller.js';
 import { IssuesService } from './issues.service.js';
 import { LabelsController } from './labels.controller.js';
@@ -10,7 +11,7 @@ import { SuggestionsController } from './suggestions.controller.js';
 import { SuggestionsService } from './suggestions.service.js';
 
 @Module({
-  imports: [PullRefsModule],
+  imports: [PullRefsModule, ThreadTemplatesModule],
   controllers: [IssuesController, LabelsController, SuggestionsController],
   providers: [
     IssuesService,

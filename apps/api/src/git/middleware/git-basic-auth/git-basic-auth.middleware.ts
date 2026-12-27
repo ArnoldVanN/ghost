@@ -16,7 +16,7 @@ import {
   verifyLfsToken,
 } from '../../../lib/git/lfs/lfs-token.js';
 import { isGitPush } from '../../../lib/git/git-push.js';
-import { hasScope, scopesOfKey } from '../../../lib/github/scopes.js';
+import { scopesOfKey } from '../../../lib/github/scopes.js';
 import { clientIp } from '../../../lib/http/client-ip.js';
 import {
   type Budget,
@@ -24,11 +24,9 @@ import {
 } from '../../../lib/rate-limit/budgets.js';
 import { rateLimitHeaders } from '../../../lib/rate-limit/headers.js';
 import { oauthAppBlocked } from '../../../lib/organizations/oauth-app-access.js';
-import {
-  AuthenticationRequiredError,
-  RepositoryForbiddenError,
-} from '../../../lib/repositories/access/repository-access.errors.js';
+import { AuthenticationRequiredError } from '../../../lib/repositories/access/repository-access.errors.js';
 import { type Actor } from '../../../lib/repositories/access/repository-access.js';
+import { assertScopesReach } from '../../../lib/repositories/access/token-scopes.js';
 import { RepositoryNotFoundError } from '../../../lib/repositories/repositories.errors.js';
 import { InstallationTokensService } from '../../../services/apps/installation-tokens.service.js';
 import { UserTokensService } from '../../../services/apps/user-tokens.service.js';
@@ -37,7 +35,7 @@ import { RepositoryAccessService } from '../../../services/git/repository-access
 import { GitAuthenticatedBufferedRequest } from '../../types.js';
 
 /** LFS object transfers, which the batch call already bounds; the batch call itself counts. */
-const LFS_TRANSFER = /\/info\/lfs\/objects\/(?!batch$)[^/]+$/;
+const LFS_TRANSFER = /\/info\/lfs\/objects\/(?!batch$)[^/]+$/i;
 
 /** Runs before the body is spooled, so a rejected push never reaches disk. */
 @Injectable()
@@ -101,14 +99,8 @@ export class GitBasicAuthMiddleware implements NestMiddleware {
       req.repository = req.appInstallation
         ? await installationCaller.run(req.appInstallation, authorize)
         : await authorize();
-      // A scoped token reads private repositories only with `repo`, and pushes with `repo` or, to a public repository, `public_repo`. Unreadable reads as missing, as on GitHub.
-      if (scopes) {
-        const isPrivate = req.repository.visibility === 'private';
-        if (isPrivate && !hasScope(scopes, 'repo'))
-          throw new RepositoryNotFoundError();
-        if (isPush && !hasScope(scopes, isPrivate ? 'repo' : 'public_repo'))
-          throw new RepositoryForbiddenError();
-      }
+      if (scopes)
+        assertScopesReach(scopes, req.repository, isPush ? 'write' : 'read');
       // An OAuth app the organization has not approved cannot see its repositories at all.
       if (
         oauthClientId &&

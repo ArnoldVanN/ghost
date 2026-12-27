@@ -8,13 +8,16 @@ import type { GitAuthenticatedBufferedRequest } from '../types.js';
 
 function request(body: Buffer, headers: Record<string, string> = {}) {
   return Object.assign(Readable.from(body), {
+    method: 'POST',
+    path: '/owner/repo/git-upload-pack',
     headers,
+    complete: true,
   }) as unknown as GitAuthenticatedBufferedRequest;
 }
 
 describe('GitRawBodyMiddleware', () => {
   const middleware = new GitRawBodyMiddleware();
-  const response = { on: () => {} } as never;
+  const response = { on: () => {}, set: () => {} } as never;
 
   it('spools the request before the handler runs', async () => {
     const req = request(Buffer.from('0032command\n0000PACK'));

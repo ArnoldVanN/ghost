@@ -27,6 +27,10 @@ import {
   toGitBinary,
 } from '../../../lib/git/protocol/git-service.js';
 import { spoolToFile } from '../../../lib/git/protocol/spool.js';
+import {
+  LOGIN_GRACE_MS,
+  MAX_PENDING_LOGINS,
+} from '../../../lib/git/ssh/login-limits.js';
 import { greeting, replyTo } from '../../../lib/git/ssh/easter-eggs.js';
 import {
   parseGitCommand,
@@ -41,6 +45,7 @@ import {
   type Actor,
   type Repository,
 } from '../../../lib/repositories/access/repository-access.js';
+import { assertScopesReach } from '../../../lib/repositories/access/token-scopes.js';
 import { RepositoryNotFoundError } from '../../../lib/repositories/repositories.errors.js';
 import { SshKeysService } from '../../../resources/ssh-keys/ssh-keys.service.js';
 import {
@@ -70,6 +75,8 @@ interface SessionActor {
   username: string;
   /** The OAuth app that added the key, whose organization restrictions the connection inherits. */
   oauthClientId: string | null;
+  /** What that app's token could do when it added the key; null for a key no app is known to have added, which reaches all its account does. */
+  scopes: readonly string[] | null;
   /** A key added before its OAuth app was recorded, so it may have come from any app. */
   legacy: boolean;
 }
@@ -82,6 +89,11 @@ export class SshServerService implements OnModuleInit, OnApplicationShutdown {
   /** net.Server.close() leaves open connections alone, so shutdown ends them itself. */
   private readonly clients = new Set<Connection>();
   private readonly sockets = new Set<Socket>();
+  /** Those yet to log in, oldest first, by the address and port ssh2 names a client by. */
+  private readonly pending = new Map<
+    string,
+    { socket: Socket; overdue: NodeJS.Timeout }
+  >();
   private retryTimer?: NodeJS.Timeout;
   private readonly gitBudget: Budget;
 
@@ -121,12 +133,16 @@ export class SshServerService implements OnModuleInit, OnApplicationShutdown {
         keepaliveInterval: 15_000,
         keepaliveCountMax: 8,
       },
-      (client) => this.handle(client),
+      (client, { ip, port }) => {
+        client.once('ready', () => this.settle(`${ip}:${port}`));
+        this.handle(client);
+      },
     );
     // Its own listener rather than ssh2's, which reports a connection only once it speaks SSH: a port scanner's never does, and would outlive the shutdown.
     this.server = createServer((socket) => {
       this.sockets.add(socket);
       socket.once('close', () => this.sockets.delete(socket));
+      this.awaitLogin(socket);
       ssh.injectSocket(socket);
     });
 
@@ -169,6 +185,26 @@ export class SshServerService implements OnModuleInit, OnApplicationShutdown {
     clearTimeout(overdue);
   }
 
+  /** Ends the connection unless it logs in in time. When too many are at it, the oldest gives way, so holding connections open keeps nobody else out for long. */
+  private awaitLogin(socket: Socket) {
+    const key = `${socket.remoteAddress}:${socket.remotePort}`;
+    this.pending.set(key, {
+      socket,
+      overdue: setTimeout(() => socket.destroy(), LOGIN_GRACE_MS),
+    });
+    socket.once('close', () => this.settle(key));
+    if (this.pending.size > MAX_PENDING_LOGINS) {
+      const [[oldest, { socket: stale }]] = this.pending;
+      this.settle(oldest);
+      stale.destroy();
+    }
+  }
+
+  private settle(key: string) {
+    clearTimeout(this.pending.get(key)?.overdue);
+    this.pending.delete(key);
+  }
+
   private handle(client: Connection) {
     this.clients.add(client);
     client.on('close', () => this.clients.delete(client));
@@ -176,6 +212,7 @@ export class SshServerService implements OnModuleInit, OnApplicationShutdown {
       actor: null,
       username: '',
       oauthClientId: null,
+      scopes: null,
       legacy: false,
     };
     let attempts = 0;
@@ -223,6 +260,7 @@ export class SshServerService implements OnModuleInit, OnApplicationShutdown {
     state.actor = { userId: row.userId };
     state.username = row.username ?? 'there';
     state.oauthClientId = row.oauthClientId;
+    state.scopes = row.oauthClientId ? (row.oauthScopes ?? []) : null;
     state.legacy = row.legacy;
     ctx.accept();
     this.keys
@@ -268,7 +306,7 @@ export class SshServerService implements OnModuleInit, OnApplicationShutdown {
   private async exec(
     channel: ServerChannel,
     command: string,
-    { actor, username, oauthClientId, legacy }: SessionActor,
+    { actor, username, oauthClientId, scopes, legacy }: SessionActor,
     protocol: string | undefined,
   ) {
     this.logger.debug(`SSH exec ${command}`);
@@ -293,18 +331,20 @@ export class SshServerService implements OnModuleInit, OnApplicationShutdown {
           return end(channel, 1);
         }
       }
+      const operation = (
+        'service' in parsed
+          ? parsed.service === 'git-receive-pack'
+          : parsed.operation === 'upload'
+      )
+        ? 'write'
+        : 'read';
       const repository = await this.access.authorize({
         username: parsed.username,
         repo: parsed.repo,
         requesterId: actor?.userId,
-        operation: (
-          'service' in parsed
-            ? parsed.service === 'git-receive-pack'
-            : parsed.operation === 'upload'
-        )
-          ? 'write'
-          : 'read',
+        operation,
       });
+      if (scopes) assertScopesReach(scopes, repository, operation);
       // A key an OAuth app added cannot reach repositories of an organization that has not approved the app, as with its token over HTTP. A legacy key's app is unknown, so restrictions refuse it outright.
       if (
         (oauthClientId || legacy) &&

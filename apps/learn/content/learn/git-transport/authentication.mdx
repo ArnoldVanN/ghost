@@ -40,7 +40,7 @@ Authorizing **write** on the `info/refs?service=git-receive-pack` advertisement 
 
 ## Scopes
 
-Keys minted for `gh` or OAuth apps carry GitHub scopes. A scoped key reads a private repository only with `repo`, and pushes with `repo` (or `public_repo` on a public repository). Without the scope a private repository answers as **missing**, like GitHub. One function decides scope coverage everywhere: <Source path="apps/api/src/lib/github/scopes.ts" symbol="hasScope" />. Keys made in settings hold every scope.
+Keys minted for `gh` or OAuth apps carry GitHub scopes. A scoped key reads a private repository only with `repo`, and pushes with `repo` (or `public_repo` on a public repository). Without the scope a private repository answers as **missing**, like GitHub. One function decides scope coverage everywhere: <Source path="apps/api/src/lib/github/scopes.ts" symbol="hasScope" />. Keys made in settings hold every scope. An SSH key an OAuth app added is held to the scopes its token had, by the same check (<Source path="apps/api/src/lib/repositories/access/token-scopes.ts" symbol="assertScopesReach" />).
 
 ## Ordering with the body
 

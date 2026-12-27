@@ -85,6 +85,29 @@ describe.skipIf(!hasBackends)('GitHub GraphQL', () => {
     if (work) rmSync(work, { recursive: true, force: true });
   });
 
+  it('refuses a query that asks for more than any client needs, before answering any of it', async () => {
+    const aliases = Array.from(
+      { length: 2001 },
+      (_, i) => `a${i}: viewer { login }`,
+    ).join(' ');
+    const wide = await graphql(`{ ${aliases} }`, {}, owner.key).expect(400);
+    expect(wide.body.errors[0]).toMatchObject({
+      message: expect.stringMatching(/exceeds the maximum limit of 2000/),
+      extensions: { code: 'GRAPHQL_VALIDATION_FAILED' },
+    });
+    expect(wide.body.data).toBeUndefined();
+
+    const pages = `query($n: Int = 100) { repository(owner: "${username}", name: "public-repo") { issues(first: $n) { nodes { comments(first: $n) { nodes { id } } labels(first: $n) { nodes { id } } } } } }`;
+    await graphql(pages, {}, owner.key).expect(200);
+
+    const long = await graphql(
+      `{ ${'viewer { login } '.repeat(6000)} }`,
+      {},
+      owner.key,
+    );
+    expect(long.status).toBe(400);
+  });
+
   it('answers the issue and pull request templates gh asks for', async () => {
     const api = request(app.getHttpServer());
     await api

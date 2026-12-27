@@ -4,6 +4,7 @@ import { Global, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MailerModule } from '@nestjs-modules/mailer';
 
+import { emailVerificationEnabled } from '../lib/users/email-verification.js';
 import { LazyReactAdapter } from './lazy-react-adapter.js';
 import { MailService } from './mail.service.js';
 import { proxyTransport } from './proxy.transport.js';
@@ -41,11 +42,6 @@ export function mailConfigured(config: ConfigService): boolean {
       config.get<string>('MAIL_HOST') ||
       sendmailPath(config),
   );
-}
-
-/** Self-hosters without mail configured keep email verification off. */
-export function emailVerificationEnabled(config: ConfigService): boolean {
-  return config.get<string>('EMAIL_VERIFICATION_ENABLED') === 'true';
 }
 
 @Global()

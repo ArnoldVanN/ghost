@@ -1,8 +1,19 @@
 import { type Database, schema } from '@ghost/db';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, ilike, isNotNull, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNotNull,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import { accountStartsWith } from '../../lib/users/account-starts-with.js';
+import { holdsRoleOn } from '../../lib/repositories/access/holds-role-on.js';
 import { DATABASE } from '../../database/database.module.js';
 import { RepositoryAccessService } from '../../services/git/repository-access/repository-access.service.js';
 import { escapeLike } from '../../lib/db/sql.js';
@@ -16,7 +27,7 @@ type SuggestionRef = {
   q?: string;
 };
 
-/** What the Markdown editor and the assignee picker offer as someone types `@`, `#` or a name. */
+/** What the Markdown editor and the assignee picker offer as someone types. */
 @Injectable()
 export class SuggestionsService {
   constructor(
@@ -50,6 +61,63 @@ export class SuggestionsService {
         ),
       )
       .orderBy(desc(involved), asc(schema.user.username))
+      .limit(LIMIT);
+    return { users };
+  }
+
+  /** People who may be assigned, matched as `users` matches: those with a role on the repository, and on issue `number` its author and commenters. Only those who may assign see it, since it names the repository's collaborators. */
+  async assignees({
+    q,
+    number,
+    ...target
+  }: SuggestionRef & { number?: number }) {
+    const repository = await this.access.authorize({
+      ...target,
+      operation: 'triage',
+    });
+    const onIssue = and(
+      eq(schema.issue.repositoryId, repository.id),
+      eq(schema.issue.number, number ?? 0),
+    );
+    const users = await this.db
+      .select({
+        username: sql<string>`${schema.user.username}`,
+        name: schema.user.name,
+        image: schema.user.image,
+      })
+      .from(schema.user)
+      .where(
+        and(
+          isNotNull(schema.user.username),
+          accountStartsWith(q?.trim() ?? ''),
+          or(
+            holdsRoleOn(this.db, repository),
+            ...(number === undefined
+              ? []
+              : [
+                  inArray(
+                    schema.user.id,
+                    this.db
+                      .select({ id: schema.issue.authorId })
+                      .from(schema.issue)
+                      .where(onIssue),
+                  ),
+                  inArray(
+                    schema.user.id,
+                    this.db
+                      .select({ id: schema.issueComment.authorId })
+                      .from(schema.issueComment)
+                      .innerJoin(
+                        schema.issue,
+                        eq(schema.issue.id, schema.issueComment.issueId),
+                      )
+                      .where(onIssue),
+                  ),
+                ]),
+          ),
+        ),
+      )
+      .orderBy(asc(schema.user.username))
       .limit(LIMIT);
     return { users };
   }

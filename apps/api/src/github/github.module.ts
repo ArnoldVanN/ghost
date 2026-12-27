@@ -89,6 +89,8 @@ import { GithubRulesetsModule } from './rest/rulesets/rulesets.module.js';
         // GitHub's validation lets fragments on different types share a field name with different types, which gh relies on; githubValidationPlugin validates instead.
         dangerouslyDisableValidation: true,
         plugins: [githubValidationPlugin],
+        // Parsing comes before any plugin can count fields; the longest query gh sends is a few thousand tokens.
+        parseOptions: { maxTokens: 20_000 },
         graphiql: {
           url: '/api/graphql',
         },

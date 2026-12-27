@@ -55,8 +55,7 @@ export default async function IssuePage({
   const viewer = session?.user.username;
   // Server-computed: the author, or whoever can write to the repository.
   const canEdit = issue.data.viewerCanEdit;
-  // Triage closes, labels and assigns other people's issues without being able to edit them.
-  const canTriage = canEdit || atLeast(role, "triage");
+  const canTriage = atLeast(role, "triage");
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
@@ -103,7 +102,7 @@ export default async function IssuePage({
           number={Number(number)}
           signedIn={Boolean(viewer)}
           state={issue.data.state}
-          canChangeState={canTriage}
+          canChangeState={canEdit || canTriage}
         />
       </div>
 

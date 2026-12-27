@@ -38,6 +38,7 @@ type Opened = {
     authorId: string;
     baseRef: string;
     headPushedById: string | null;
+    headPushedSha: string | null;
   };
   base: { id: string; organizationId: string | null };
   baseDirectory: string;
@@ -122,7 +123,11 @@ export class PullRequestRulesService {
       method,
       approvals: verdicts.approvals,
       changesRequestedBy: verdicts.changesRequestedBy,
-      headPushedById: git.pullRequest.headPushedById,
+      // Recorded after a push has landed, so until the row catches up with the branch its pusher is an earlier one, and nobody's approval counts.
+      headPushedById:
+        git.pullRequest.headPushedSha === git.headSha
+          ? git.pullRequest.headPushedById
+          : null,
       codeOwners,
       unresolvedThreads,
     };

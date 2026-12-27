@@ -5,6 +5,7 @@ import { ArrowLeftRight, BadgeCheck, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { ReauthenticationAction } from "@/components/auth/reauthentication";
 import { OrganizationAccess } from "@/components/oauth-apps/organization-access";
 import { ScopeList } from "@/components/oauth-apps/scope-list";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,8 @@ export type OauthApprovalProps = {
   denyLabel: string;
   isApproving: boolean;
   isDenying: boolean;
+  /** The API refused to approve from a sign-in this old, so the card asks for a new one instead. */
+  needsReauthentication: boolean;
   onApprove: () => void;
   onDeny: () => void;
 };
@@ -45,6 +48,7 @@ export function OauthApproval({
   denyLabel,
   isApproving,
   isDenying,
+  needsReauthentication,
   onApprove,
   onDeny,
 }: OauthApprovalProps) {
@@ -58,6 +62,12 @@ export function OauthApproval({
       ),
     enabled: Boolean(clientId),
   });
+  if (needsReauthentication)
+    return (
+      <Card className="w-full max-w-lg p-2">
+        <ReauthenticationAction />
+      </Card>
+    );
   if (clientId && isAppPending) return <OauthApprovalSkeleton />;
 
   const name = app?.name ?? "An application";

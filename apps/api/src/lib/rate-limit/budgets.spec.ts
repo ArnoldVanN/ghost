@@ -16,6 +16,8 @@ describe('rateLimitBudgets', () => {
       search: 30,
       signIn: 5,
       failedSignIn: 3,
+      accountFailedSignIn: 30,
+      authRequest: 120,
       signUp: 3,
       web: 300,
       webAnonymous: 120,

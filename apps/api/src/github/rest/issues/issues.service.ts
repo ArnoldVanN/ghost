@@ -35,6 +35,7 @@ import {
   toLabelRest,
   toUserRest,
 } from '../../../lib/github/rest.js';
+import { AssigneeNotEligibleError } from '../../../lib/issues/issues.errors.js';
 import { UserNotFoundError } from '../../../lib/users/users.errors.js';
 import type { IssueDTO } from '../../../resources/issues/dto/issue.dto.js';
 import type { LabelDTO } from '../../../resources/issues/dto/label.dto.js';
@@ -284,19 +285,19 @@ export class GithubIssuesService {
     assignee: string,
   ) {
     const repository = await this.readable(owner, repo, viewer);
-    await this.issueService.getIssue({
+    const { issue } = await this.issueService.load({
       ...this.ref(repository, viewer),
       number,
     });
-    await this.requireUser(assignee);
+    await this.requireAssignable(repository, assignee, issue);
   }
 
   async canBeAssigned(
     { owner, repo, viewer }: GithubRepositoryTarget,
     assignee: string,
   ) {
-    await this.readable(owner, repo, viewer);
-    await this.requireUser(assignee);
+    const repository = await this.readable(owner, repo, viewer);
+    await this.requireAssignable(repository, assignee);
   }
 
   /** People with access to the repository: its owner, accepted collaborators and organization members. */
@@ -440,13 +441,24 @@ export class GithubIssuesService {
     return comment;
   }
 
-  /** 404 unless `login` names a user; Ghost lets any user be assigned. */
-  async requireUser(login: string) {
+  /** 404 unless `login` names someone who can be assigned, on `issue` when given. */
+  private async requireAssignable(
+    repository: RepositoryNode,
+    login: string,
+    issue?: { id: string; authorId: string },
+  ) {
     const [user] = await this.db
       .select({ id: schema.user.id })
       .from(schema.user)
       .where(sameName(schema.user.username, login));
-    if (!user) throw new GithubNotFoundError();
+    const assignable =
+      user &&
+      (await this.issueService.assignable(
+        repository.ghostId,
+        [user.id],
+        issue,
+      ));
+    if (!assignable?.has(user.id)) throw new GithubNotFoundError();
   }
 
   async labelByName(
@@ -500,7 +512,10 @@ export class GithubIssuesService {
     try {
       return await write();
     } catch (error) {
-      if (error instanceof UserNotFoundError)
+      if (
+        error instanceof UserNotFoundError ||
+        error instanceof AssigneeNotEligibleError
+      )
         throw new GithubValidationError([
           { resource: 'Issue', field: 'assignees', code: 'invalid' },
         ]);

@@ -3,10 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { type Database, schema } from '@ghost/db';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { DATABASE } from '../src/database/database.module.js';
 import { hasBackends, signUp, startApp } from './harness.js';
 
 type Account = Awaited<ReturnType<typeof signUp>>;
@@ -52,7 +54,7 @@ describe.skipIf(!hasBackends)('issue and pull request templates', () => {
   beforeAll(async () => {
     ({ app, origin } = await startApp());
     owner = await signUp(app, ownerName);
-    await signUp(app, helperName);
+    const helper = await signUp(app, helperName);
     for (const name of ['plain', 'widget']) {
       await api()
         .post('/api/repositories')
@@ -65,6 +67,21 @@ describe.skipIf(!hasBackends)('issue and pull request templates', () => {
       .set('cookie', owner.cookie)
       .send({ name: 'Bug', color: 'd73a4a' })
       .expect(201);
+
+    await app
+      .get<Database>(DATABASE)
+      .insert(schema.repositoryCollaborator)
+      .values({
+        repositoryId: (
+          await api()
+            .get(`/api/repositories/${ownerName}/widget`)
+            .set('cookie', owner.cookie)
+            .expect(200)
+        ).body.id,
+        userId: helper.userId,
+        role: 'read',
+        acceptedAt: new Date(),
+      });
 
     work = mkdtempSync(path.join(tmpdir(), 'ghost-e2e-templates-'));
     git('init', '-q', '-b', 'main');
@@ -258,5 +275,27 @@ describe.skipIf(!hasBackends)('issue and pull request templates', () => {
       .get(`/api/repositories/${ownerName}/missing/issue-templates`)
       .set('cookie', owner.cookie)
       .expect(404);
+  });
+
+  it('puts what a template names on an issue from someone who cannot triage, and nothing else', async () => {
+    const outsider = await signUp(app, `tploutsider${stamp}`);
+    await api()
+      .post(`/api/repositories/${ownerName}/widget/labels`)
+      .set('cookie', owner.cookie)
+      .send({ name: 'Secret', color: '000000' })
+      .expect(201);
+    const { body } = await api()
+      .post(`/api/repositories/${ownerName}/widget/issues`)
+      .set('cookie', outsider.cookie)
+      .send({
+        title: 'It broke',
+        labels: ['Bug', 'Secret'],
+        assignees: [helperName, ownerName],
+      })
+      .expect(201);
+    expect(body.labels.map((label: { name: string }) => label.name)).toEqual([
+      'Bug',
+    ]);
+    expect(body.assignees).toEqual([helperName]);
   });
 });

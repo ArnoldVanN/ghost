@@ -10,8 +10,10 @@ On the app's page you can do the following. For an organization's app, any admin
 - **Generate a new secret.** The old one stops working at once, so update your app's configuration straight away.
 - **Upload a logo.** People see it next to your app's name when it asks for access.
 - **Edit** the name, description, homepage, callback URLs and device flow.
-- **Delete the app.** Every token it was given, for every person, stops working.
+- **Delete the app.** Every token it was given, for every person, stops working, and the SSH and signing keys it added to their accounts are removed.
 
-People see every app holding a token for their account under **Settings → Authorized apps**, with the scopes it holds. **Revoke** ends that app's access to their account, and the app has to ask again next time.
+People see every app holding a token for their account under **Settings → Authorized apps**, with the scopes it holds. **Revoke** ends that app's access to their account, and the app has to ask again next time. The SSH and signing keys the app added go too; commits signed with such a signing key stop showing as verified.
+
+An SSH key an app adds reaches only what the app's token could when it added the key: private repositories need `repo`, and pushing to a public one needs `repo` or `public_repo`. Signing keys apps added before Ghost recorded which app added them stay until the person removes them.
 
 ![The Authorized apps page listing Release bot with the read:org and repo scopes](/images/oauth-apps/authorized-apps.png)

@@ -14,7 +14,9 @@ export type Budgets = Record<
   | 'search'
   | 'signIn'
   | 'failedSignIn'
+  | 'accountFailedSignIn'
   | 'signUp'
+  | 'authRequest'
   | 'web'
   | 'webAnonymous'
   | 'git'
@@ -55,6 +57,18 @@ export function rateLimitBudgets(config: ConfigService): Budgets {
       name: 'failed-sign-in',
       resource: 'auth',
       limit: positiveInteger(config, 'RATE_LIMIT_FAILED_SIGN_IN_PER_MINUTE', 3),
+    },
+    // Whatever address they come from. Well above what one address gets, since anyone can spend it to keep the account's owner out for a minute.
+    accountFailedSignIn: {
+      name: 'account-failed-sign-in',
+      resource: 'auth',
+      limit:
+        10 * positiveInteger(config, 'RATE_LIMIT_FAILED_SIGN_IN_PER_MINUTE', 3),
+    },
+    authRequest: {
+      name: 'auth-request',
+      resource: 'auth',
+      limit: positiveInteger(config, 'RATE_LIMIT_PER_MINUTE', 120),
     },
     signUp: {
       name: 'sign-up',

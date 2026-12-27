@@ -89,7 +89,9 @@ export class GithubUsersService {
         viewer.userId,
         body.key,
         body.title,
-        viewer.oauthClientId,
+        viewer.oauthClientId
+          ? { clientId: viewer.oauthClientId, scopes: viewer.scopes }
+          : undefined,
       ),
     );
   }
@@ -121,7 +123,12 @@ export class GithubUsersService {
       'write:ssh_signing_key',
     );
     return this.restSigningKey(
-      await this.sshSigningKeys.add(viewer.userId, body.key, body.title),
+      await this.sshSigningKeys.add(
+        viewer.userId,
+        body.key,
+        body.title,
+        viewer.oauthClientId,
+      ),
     );
   }
 

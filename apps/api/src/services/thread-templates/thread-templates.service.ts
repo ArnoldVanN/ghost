@@ -19,7 +19,7 @@ import { RepositoryMaterializerService } from '../git/materializer/repository-ma
 
 type TemplateRepository = { id: string; defaultBranch: string | null };
 
-/** The issue and pull request templates on a repository's default branch. */
+/** The issue and pull request templates on a repository's default branch. Labels it does not have and people who cannot be assigned are left out of them. */
 @Injectable()
 export class ThreadTemplatesService {
   constructor(
@@ -61,7 +61,7 @@ export class ThreadTemplatesService {
       logins.length === 0
         ? []
         : this.db
-            .select({ username: schema.user.username })
+            .select({ id: schema.user.id, username: schema.user.username })
             .from(schema.user)
             .where(
               inArray(
@@ -70,13 +70,19 @@ export class ThreadTemplatesService {
               ),
             ),
     ]);
+    const roles = await this.access.explicitRoles(
+      repository.id,
+      users.map(({ id }) => id),
+    );
     // Names are answered in the spelling the repository and accounts use, so the new issue form matches them exactly.
     const labelByName = new Map(
       labels.map((label) => [label.name.toLowerCase(), label.name]),
     );
     const userByLogin = new Map(
       users.flatMap((user) =>
-        user.username ? [[user.username.toLowerCase(), user.username]] : [],
+        user.username && roles.has(user.id)
+          ? [[user.username.toLowerCase(), user.username]]
+          : [],
       ),
     );
     return {

@@ -28,7 +28,7 @@ Email verification is optional (`EMAIL_VERIFICATION_ENABLED`). Only verified add
 
 ## Multiple emails
 
-`user_email` holds extra addresses an account owns. They matter for commit attribution (contribution graph, GPG verification, linking commit authors to accounts). Only **verified** rows count, otherwise adding someone's address would claim their commits.
+`user_email` holds extra addresses an account owns. They matter for commit attribution (contribution graph, GPG verification, linking commit authors to accounts). Only **verified** rows count, otherwise adding someone's address would claim their commits. The account's own address counts once verified too, or straight away on an instance with verification off, where nobody can verify one.
 
 ## Name rules
 

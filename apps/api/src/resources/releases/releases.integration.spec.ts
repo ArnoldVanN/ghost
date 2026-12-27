@@ -120,7 +120,7 @@ describe.skipIf(!CONNECTION)('releases', () => {
       new RepositoryAccessService(db),
       materializer,
       pushes,
-      new UsersService(db),
+      new UsersService(db, new ConfigService()),
       assets,
       archives,
       quota,
@@ -141,7 +141,7 @@ describe.skipIf(!CONNECTION)('releases', () => {
         ),
         new CommitVerificationService(
           db,
-          new UsersService(db),
+          new UsersService(db, new ConfigService()),
           new CommitSigningService(new ConfigService()),
         ),
       ),
@@ -149,7 +149,7 @@ describe.skipIf(!CONNECTION)('releases', () => {
       new CommitSigningService(new ConfigService()),
       new CommitVerificationService(
         db,
-        new UsersService(db),
+        new UsersService(db, new ConfigService()),
         new CommitSigningService(new ConfigService()),
       ),
     );

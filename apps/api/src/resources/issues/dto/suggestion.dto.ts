@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 
@@ -20,6 +21,18 @@ export class SuggestionQueryDTO {
   @IsOptional()
   @MaxLength(100)
   q?: string;
+}
+
+export class AssigneeSuggestionQueryDTO extends SuggestionQueryDTO {
+  @ApiPropertyOptional({
+    description:
+      'The issue or pull request being assigned, whose author and commenters may be assigned too.',
+  })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  number?: number;
 }
 
 export class SuggestedUserDTO {

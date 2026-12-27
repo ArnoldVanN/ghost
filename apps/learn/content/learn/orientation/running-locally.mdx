@@ -8,17 +8,6 @@ You need Bun and Docker.
 <Steps>
 <Step>
 
-### Start the infrastructure
-
-```sh
-docker compose up -d
-```
-
-<Source path="compose.yaml" /> starts Postgres, RustFS (an S3-compatible store; console on `http://localhost:9001`), a one-shot container that creates the `ghost` bucket, and `lgtm` (Grafana with OpenTelemetry, see **Operations**).
-
-</Step>
-<Step>
-
 ### Install and configure
 
 ```sh
@@ -26,7 +15,18 @@ bun install
 cp .env.example .env
 ```
 
-Set `BETTER_AUTH_SECRET` to any long random string. The rest of `.env.example` already matches compose. Turborepo loads the root `.env` for every app, and the API's `ConfigModule` reads it too.
+Set `BETTER_AUTH_SECRET` and `WEB_API_SECRET` to long random strings, and `GRAFANA_PASSWORD`; compose refuses to start without them. The rest of `.env.example` already matches compose. Turborepo loads the root `.env` for every app, and the API's `ConfigModule` reads it too.
+
+</Step>
+<Step>
+
+### Start the infrastructure
+
+```sh
+docker compose up -d
+```
+
+<Source path="compose.yaml" /> starts Postgres, RustFS (an S3-compatible store; console on `http://localhost:9001`), a one-shot container that creates the `ghost` bucket, and `lgtm` (Grafana with OpenTelemetry, see **Operations**). Their passwords are public, so every port is open to this machine only.
 
 </Step>
 <Step>
