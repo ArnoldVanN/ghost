@@ -8,6 +8,7 @@ import {
   syncIssue,
   syncLabelDefinition,
 } from "./issues.ts";
+import { syncPin } from "./pins.ts";
 import { syncPull } from "./pulls.ts";
 import { syncRefs } from "./refs.ts";
 import {
@@ -93,6 +94,9 @@ export async function runAction(
       await (action.deleted
         ? deleteIssue(ctx, action.from, action.number)
         : syncIssue(ctx, action.from, action.number));
+      return;
+    case "pin":
+      await syncPin(ctx, action.from, action.number);
       return;
     case "comment":
       await (action.deleted

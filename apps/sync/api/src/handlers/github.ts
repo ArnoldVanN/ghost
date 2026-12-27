@@ -104,6 +104,8 @@ function actionOf(event: string, body: GitHubPayload): SyncAction | null {
         : null;
     }
     case "issues":
+      if (body.issue && (verb === "pinned" || verb === "unpinned"))
+        return { kind: "pin", from: "github", number: body.issue.number };
       return body.issue && ISSUE_ACTIONS.has(verb)
         ? {
             kind: "issue",

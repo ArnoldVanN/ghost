@@ -21,6 +21,8 @@ export type SyncAction =
       resolved: boolean;
     }
   | { kind: "issue"; from: Side; number: number; deleted: boolean }
+  /** Issues only: GitHub cannot pin a pull request, so those pins stay on Ghost. */
+  | { kind: "pin"; from: Side; number: number }
   | {
       kind: "comment";
       from: Side;

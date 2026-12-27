@@ -7,6 +7,7 @@ import type { ReconcileResume } from "./sync/action.ts";
 import { type Comment, syncComment } from "./sync/comments.ts";
 import { repoPath, type SyncContext } from "./sync/context.ts";
 import { ghostKeyOfNodeId, syncIssue } from "./sync/issues.ts";
+import { reconcilePins } from "./sync/pins.ts";
 import { syncPull } from "./sync/pulls.ts";
 import { syncRefs } from "./sync/refs.ts";
 import { syncCommitChecks } from "./sync/run.ts";
@@ -115,7 +116,7 @@ async function reconcileItem(ctx: SyncContext, side: Side, item: Listed) {
 }
 
 /**
- * Brings a whole sync into agreement: refs, then every issue and pull request changed on either side since the last run (all of them on the first). A run a rate limit stops continues from the item it stopped at, so one too big for a single quota still finishes; any other interrupted run restarts from the top, and links make every step idempotent.
+ * Brings a whole sync into agreement: refs, then every issue and pull request changed on either side since the last run (all of them on the first), then which issues are pinned. A run a rate limit stops continues from the item it stopped at, so one too big for a single quota still finishes; any other interrupted run restarts from the top, and links make every step idempotent.
  */
 export async function reconcileSync(
   ctx: SyncContext,
@@ -210,6 +211,19 @@ export async function reconcileSync(
           });
         }
       }
+    }
+    try {
+      await reconcilePins(run);
+    } catch (error) {
+      // Pins are the least of a sync: a host that will not list them must not mark the rest as failed.
+      if (!(error instanceof RestError) || error.status === 401) throw error;
+      await store.addActivity({
+        syncId: sync.id,
+        direction: null,
+        kind: "reconcile",
+        summary: "Pinned issues not reconciled",
+        error: error.message,
+      });
     }
   } catch (error) {
     if (error instanceof RateLimitedError) {
