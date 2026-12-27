@@ -780,6 +780,28 @@ describe.skipIf(!hasBackends || !GH_E2E_HOST)('gh CLI', () => {
       expect(await view('isDraft')).toEqual({ isDraft: false });
     });
 
+    it('pins a pull request, and unpins it over GraphQL, as gh issue unpin takes none', async () => {
+      const pinned = async () =>
+        (
+          await api
+            .get(`/api/repositories/${username}/tools/issues/pinned`)
+            .query({ pullRequests: true })
+            .expect(200)
+        ).body.pinned.map((pull: { number: number }) => String(pull.number));
+      await ok(['issue', 'pin', number, '-R', repo()]);
+      expect(await pinned()).toEqual([number]);
+      const { id } = await view('id');
+      await ok([
+        'api',
+        'graphql',
+        '-f',
+        'query=mutation($id: ID!) { unpinIssue(input: { issueId: $id }) { clientMutationId } }',
+        '-f',
+        `id=${id}`,
+      ]);
+      expect(await pinned()).toEqual([]);
+    });
+
     it('checks out a pull request', async () => {
       const target = path.join(configDir, 'pr-checkout');
       await ok(['repo', 'clone', repo(), target]);

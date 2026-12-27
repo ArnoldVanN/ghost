@@ -227,7 +227,7 @@ export class CreateIssuePayload extends IssuePayload {}
 @ObjectType('UpdateIssuePayload')
 export class UpdateIssuePayload extends IssuePayload {}
 
-/** Ghost pins pull requests too, whose id goes in the same field: `gh issue pin` sends whichever the number names. */
+/** Ghost pins pull requests too, whose id goes in the same field: `gh issue pin` sends whichever the number names. `gh issue unpin` never gets that far for one, as it asks only issues whether they are pinned. */
 @InputType('PinIssueInput')
 export class PinIssueInput {
   @Allow()
