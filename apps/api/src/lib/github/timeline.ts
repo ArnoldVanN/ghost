@@ -58,6 +58,8 @@ const EVENTS: Record<string, TimelineKind> = {
   unlabeled: kind('UnlabeledEvent', 'unlabeled', true),
   assigned: kind('AssignedEvent', 'assigned', true),
   unassigned: kind('UnassignedEvent', 'unassigned', true),
+  pinned: kind('PinnedEvent', 'pinned', true),
+  unpinned: kind('UnpinnedEvent', 'unpinned', true),
   merged: kind('MergedEvent', 'merged', false),
   ready_for_review: kind('ReadyForReviewEvent', 'ready_for_review', false),
   converted_to_draft: kind('ConvertToDraftEvent', 'convert_to_draft', false),

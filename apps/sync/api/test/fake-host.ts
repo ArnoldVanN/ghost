@@ -21,6 +21,7 @@ type Item = {
   author: string;
   labels: string[];
   updatedAt: Date;
+  pinned?: boolean;
   pull: { head: Branch; base: string; draft: boolean; merged: boolean } | null;
 };
 type Comment = {
@@ -242,6 +243,10 @@ export function createFakeHost(opts: {
     }
   }
 
+  const pinnedIn = (repo?: Repo) =>
+    [...(repo?.items.values() ?? [])].filter(
+      (item) => item.pinned && !item.pull,
+    );
   const labelJson = (repo: Repo, name: string) =>
     repo.labels.get(name.toLowerCase()) ?? {
       name,
@@ -1085,6 +1090,34 @@ export function createFakeHost(opts: {
         errors: [{ message: "Could not resolve to a node" }],
       });
     }
+    const target = repos.get(`${variables.owner}/${variables.name}`);
+    if (query.includes("pinnedIssues"))
+      return c.json({
+        data: {
+          repository: {
+            pinnedIssues: {
+              nodes: pinnedIn(target).map(({ number }) => ({
+                issue: { number },
+              })),
+            },
+          },
+        },
+      });
+    if (query.includes("isPinned")) {
+      const item = target?.items.get(variables.number);
+      if (!item || item.pull)
+        return c.json({
+          data: { repository: { issue: null } },
+          errors: [{ message: "Could not resolve to an Issue" }],
+        });
+      return c.json({
+        data: {
+          repository: {
+            issue: { id: nodeId("I", item), isPinned: Boolean(item.pinned) },
+          },
+        },
+      });
+    }
     const found = findByNodeId(variables.id);
     if (!found)
       return c.json({
@@ -1092,6 +1125,32 @@ export function createFakeHost(opts: {
         errors: [{ message: "Could not resolve to a node" }],
       });
     const { repo, item } = found;
+    if (query.includes("pinIssue")) {
+      const pinned = !query.includes("unpinIssue");
+      // GitHub refuses a pull request; Ghost takes one, and counts it apart.
+      if (item.pull && !ghost)
+        return c.json({
+          data: null,
+          errors: [{ message: "Could not resolve to an Issue" }],
+        });
+      if (pinned && !item.pull && pinnedIn(repo).length >= 3)
+        return c.json({
+          data: null,
+          errors: [{ message: "Maximum 3 pinned issues per repository" }],
+        });
+      if (Boolean(item.pinned) !== pinned) {
+        item.pinned = pinned;
+        const verb = pinned ? "pinned" : "unpinned";
+        // Ghost sends one event for both, telling them apart by the key the thread is under.
+        emit(repo, loginOf(actor), `issue.${verb}`, "issues", {
+          ghost: {
+            [item.pull ? "pullRequest" : "issue"]: { number: item.number },
+          },
+          github: { action: verb, issue: { number: item.number } },
+        });
+      }
+      return c.json({ data: {} });
+    }
     if (query.includes("deleteIssue")) {
       if (settings.refuseDeleteIssue && actor.kind !== "user")
         return c.json({

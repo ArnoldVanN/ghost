@@ -81,6 +81,7 @@ describe('toIssueNode', () => {
     body: null,
     state: 'closed',
     isPullRequest: false,
+    pinned: false,
     authorUsername: 'ada',
     viaApp: null,
     closedByUsername: 'ada',

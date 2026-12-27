@@ -98,6 +98,11 @@ function actionOf(event: string, body: GhostPayload): SyncAction | null {
           deleted: verb === "comment_deleted",
         };
       }
+      // GitHub cannot pin a pull request, so there is nothing to copy one's pin to.
+      if (verb === "pinned" || verb === "unpinned")
+        return body.issue
+          ? { kind: "pin", from: "ghost", number: body.issue.number }
+          : null;
       if (!ISSUE_EVENTS.has(verb)) return null;
       // Labels on a pull request arrive as issue events; the pull request's own sync carries them.
       if (body.pullRequest)

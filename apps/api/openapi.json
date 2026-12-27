@@ -9469,6 +9469,227 @@
         ]
       }
     },
+    "/api/repositories/{username}/{repo}/issues/pinned": {
+      "get": {
+        "description": "Up to 3 of each, in pinned order.",
+        "operationId": "IssuesController_getPinned",
+        "parameters": [
+          {
+            "name": "username",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pullRequests",
+            "required": false,
+            "in": "query",
+            "description": "Lists pinned pull requests rather than issues.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetPinnedIssuesResponseDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDTO"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "token": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "List pinned issues, or pinned pull requests",
+        "tags": [
+          "Issues"
+        ]
+      }
+    },
+    "/api/repositories/{username}/{repo}/issues/{number}/pin": {
+      "put": {
+        "description": "Needs write access. A repository pins up to 3 issues and 3 pull requests.",
+        "operationId": "IssuesController_pin",
+        "parameters": [
+          {
+            "name": "username",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinIssueRequestDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDTO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Pin an issue or pull request, or move a pinned one",
+        "tags": [
+          "Issues"
+        ]
+      },
+      "delete": {
+        "operationId": "IssuesController_unpin",
+        "parameters": [
+          {
+            "name": "username",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDTO"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Unpin an issue or pull request",
+        "tags": [
+          "Issues"
+        ]
+      }
+    },
     "/api/repositories/{username}/{repo}/issues/{number}": {
       "get": {
         "operationId": "IssuesController_getIssue",
@@ -29665,6 +29886,8 @@
           "issue.unassigned",
           "issue.labeled",
           "issue.unlabeled",
+          "issue.pinned",
+          "issue.unpinned",
           "issue.commented",
           "issue.comment_edited",
           "issue.comment_deleted",
@@ -32627,6 +32850,10 @@
             "type": "boolean",
             "description": "True when this number belongs to a pull request; its page lives under `/pulls`."
           },
+          "pinned": {
+            "type": "boolean",
+            "description": "Kept above the repository’s list."
+          },
           "authorUsername": {
             "type": "string"
           },
@@ -32712,6 +32939,7 @@
           "body",
           "state",
           "isPullRequest",
+          "pinned",
           "authorUsername",
           "authorName",
           "viaApp",
@@ -32772,6 +33000,73 @@
           "hasMore"
         ]
       },
+      "PinnedIssueDTO": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "state": {
+            "description": "Only a pull request can be `merged`.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PullRequestState"
+              }
+            ]
+          },
+          "authorUsername": {
+            "type": "string"
+          },
+          "authorName": {
+            "type": "string",
+            "nullable": true
+          },
+          "commentCount": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "title",
+          "state",
+          "authorUsername",
+          "authorName",
+          "commentCount",
+          "createdAt"
+        ]
+      },
+      "GetPinnedIssuesResponseDTO": {
+        "type": "object",
+        "properties": {
+          "pinned": {
+            "description": "In pinned order.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PinnedIssueDTO"
+            }
+          }
+        },
+        "required": [
+          "pinned"
+        ]
+      },
+      "PinIssueRequestDTO": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "type": "number",
+            "description": "Where among the pins to put it, first being 0. Left out, a new pin goes last and an existing one stays where it is.",
+            "minimum": 0,
+            "maximum": 2
+          }
+        }
+      },
       "IssueDetailDTO": {
         "type": "object",
         "properties": {
@@ -32802,6 +33097,10 @@
           "isPullRequest": {
             "type": "boolean",
             "description": "True when this number belongs to a pull request; its page lives under `/pulls`."
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "Kept above the repository’s list."
           },
           "authorUsername": {
             "type": "string"
@@ -32888,6 +33187,7 @@
           "body",
           "state",
           "isPullRequest",
+          "pinned",
           "authorUsername",
           "authorName",
           "viaApp",
@@ -33106,7 +33406,9 @@
           "removed_from_stack",
           "base_ref_changed",
           "base_ref_deleted",
-          "automatic_base_change_succeeded"
+          "automatic_base_change_succeeded",
+          "pinned",
+          "unpinned"
         ]
       },
       "IssueEventDetailsDTO": {

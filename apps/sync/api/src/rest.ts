@@ -76,6 +76,14 @@ function hostWait(response: Response, now: number) {
 /** The host refused before doing any work, so even a POST is safe to send again. */
 const isRateLimited = (response: Response, body: unknown) =>
   response.status === 429 ||
+  // GraphQL answers a spent quota with a 200, like any other error of its own.
+  (response.status === 200 &&
+    (
+      body as { errors?: { type?: string; message?: string }[] } | null
+    )?.errors?.some(
+      ({ type, message }) =>
+        type?.startsWith("RATE_LIMIT") || /rate limit/i.test(message ?? ""),
+    )) ||
   (response.status === 403 &&
     (response.headers.get("x-ratelimit-remaining") === "0" ||
       /secondary rate limit/i.test(
@@ -127,9 +135,10 @@ export function createRest({
         continue;
       }
       const data = parse(await response.text());
-      if (response.ok) return { data, link: response.headers.get("link") };
-
       const rateLimited = isRateLimited(response, data);
+      if (response.ok && !rateLimited)
+        return { data, link: response.headers.get("link") };
+
       // A 5xx on a POST may still have created the item; sending it again could create it twice.
       const retryable = rateLimited || (response.status >= 500 && replayable);
       const wait = hostWait(response, now()) ?? backoff;

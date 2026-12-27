@@ -9,6 +9,8 @@ export default defineConfig({
     root: './',
     include: ['**/*.e2e-spec.ts'],
     globalSetup: ['./test/global-setup.ts'],
+    // Many tests push with real git several times, which takes longer than the default five seconds on a busy machine.
+    testTimeout: 30_000,
     // As in the unit config: a personal config that signs commits and tags would fail or stall them.
     env: { GIT_CONFIG_GLOBAL: '/dev/null' },
   },

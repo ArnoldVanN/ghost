@@ -15,12 +15,13 @@ describe.skipIf(!databaseUrl)(
     let world: World;
     let ghostRepo: Repo;
     let githubRepo: Repo;
+    let syncId: string;
     beforeEach(async () => {
       world = await startWorld(import.meta.file);
       ({ ghostRepo, githubRepo } = twoRepositories(world));
       world.ghost.push("acme/app", "main", "first");
       await world.settle();
-      await world.pair();
+      syncId = await world.pair();
     });
 
     const only = (repo: Repo, title: string) => {
@@ -292,6 +293,102 @@ describe.skipIf(!databaseUrl)(
           .filter((comment) => comment.number === copy.number)
           .map((comment) => comment.body),
       ).toEqual([note, "Deleted on Ghost"]);
+    });
+
+    describe("pins", () => {
+      const PIN =
+        "mutation($id: ID!) { pinIssue(input: { issueId: $id }) { clientMutationId } }";
+      const UNPIN = PIN.replace("pinIssue", "unpinIssue");
+      const pinnedOn = (repo: Repo) =>
+        [...repo.items.values()]
+          .filter((item) => item.pinned)
+          .map((item) => item.title)
+          .sort();
+      const setPin = async (
+        side: "ghost" | "github",
+        title: string,
+        mutation = PIN,
+      ) => {
+        const repo = side === "ghost" ? ghostRepo : githubRepo;
+        const rest = world[side].as(side === "ghost" ? "alice" : "dave");
+        const { node_id } = await rest.request<{ node_id: string }>(
+          "GET",
+          `/repos/${repo.fullName}/issues/${only(repo, title).number}`,
+        );
+        await rest.graphql(mutation, { id: node_id });
+      };
+      const reconcile = async () => {
+        await world.server.queue.push(syncId, { kind: "reconcile" });
+        await world.settle();
+      };
+      beforeEach(async () => {
+        for (const title of ["one", "two", "three", "four"])
+          await world.ghost
+            .as("alice")
+            .request("POST", "/repos/acme/app/issues", { title, body: "" });
+        await world.settle();
+      });
+
+      test("pinning and unpinning follow both ways", async () => {
+        await setPin("ghost", "one");
+        await setPin("github", "two");
+        await world.settle();
+        expect(pinnedOn(githubRepo)).toEqual(["one", "two"]);
+        expect(pinnedOn(ghostRepo)).toEqual(["one", "two"]);
+
+        await setPin("github", "one", UNPIN);
+        await setPin("ghost", "two", UNPIN);
+        await world.settle();
+        expect(pinnedOn(githubRepo)).toEqual([]);
+        expect(pinnedOn(ghostRepo)).toEqual([]);
+      });
+
+      test("editing a pinned issue leaves its pin", async () => {
+        await setPin("ghost", "one");
+        await world.settle();
+        await world.github
+          .as("dave")
+          .request(
+            "PATCH",
+            `/repos/acme-gh/app/issues/${only(githubRepo, "one").number}`,
+            { title: "uno" },
+          );
+        await world.settle();
+        expect(pinnedOn(ghostRepo)).toEqual(["uno"]);
+        expect(pinnedOn(githubRepo)).toEqual(["uno"]);
+      });
+
+      test("a reconcile brings back what missed webhooks lost", async () => {
+        await setPin("ghost", "one");
+        await setPin("ghost", "two");
+        await world.settle();
+
+        await setPin("github", "one", UNPIN);
+        await setPin("ghost", "three");
+        world.ghost.takeDeliveries();
+        world.github.takeDeliveries();
+        await reconcile();
+        expect(pinnedOn(ghostRepo)).toEqual(["three", "two"]);
+        expect(pinnedOn(githubRepo)).toEqual(["three", "two"]);
+      });
+
+      test("a pull request pinned on Ghost stays there", async () => {
+        world.ghost.push("acme/app", "topic", "second");
+        await world.settle();
+        await world.ghost.as("alice").request("POST", "/repos/acme/app/pulls", {
+          title: "Change",
+          body: "",
+          head: "topic",
+          base: "main",
+        });
+        await world.settle();
+        only(githubRepo, "Change");
+        await setPin("ghost", "Change");
+        await world.settle();
+        await reconcile();
+        expect(pinnedOn(ghostRepo)).toEqual(["Change"]);
+        expect(pinnedOn(githubRepo)).toEqual([]);
+      });
     });
 
     test("a webhook delivered twice is acted on once", async () => {

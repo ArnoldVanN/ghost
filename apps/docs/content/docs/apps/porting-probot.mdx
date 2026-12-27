@@ -56,6 +56,7 @@ GitHub's event names map to Ghost's `noun.verb` names:
 | GitHub | Ghost |
 |---|---|
 | `issues.opened`, `issues.closed`, `issues.labeled`, … | `issue.opened`, `issue.closed`, `issue.labeled`, … |
+| `issues.pinned`, `issues.unpinned` | `issue.pinned`, `issue.unpinned`; sent for pull requests too, with `pullRequest` in place of `issue` |
 | `issue_comment.created` | `issue.commented` |
 | `pull_request.opened`, `pull_request.synchronize` | `pull_request.opened`, `pull_request.synchronized` |
 | `pull_request_review.submitted` | `pull_request.reviewed` |

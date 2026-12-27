@@ -18,6 +18,7 @@ sequenceDiagram
   I->>G: fetch heads, tags, refs/pull/*/head into a scratch repo
   I->>A: git push over smart HTTP with the key
   I->>A: releases, issues, PRs, comments in batches (/api/internal/imports/:id/*)
+  I->>A: numbers of the pinned issues
   I->>A: heartbeat every 30 s, every call renews a 2-minute lease
   I->>A: outcome
 `} />

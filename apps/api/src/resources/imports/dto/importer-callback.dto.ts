@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayUnique,
   IsBoolean,
   IsIn,
   IsInt,
@@ -13,6 +14,8 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+
+import { MAX_PINS } from '../../issues/dto/issue-pin.dto.js';
 
 // GitHub logins, and apps acting as `name[bot]`.
 const GITHUB_LOGIN = /^[A-Za-z0-9-]+(\[bot\])?$/;
@@ -172,6 +175,14 @@ export class ImportCommentsRequestDTO extends ImportAttemptDTO {
   @ArrayMaxSize(MAX_BATCH)
   @Type(() => ImportedCommentDTO)
   comments: ImportedCommentDTO[];
+}
+
+export class ImportPinsRequestDTO extends ImportAttemptDTO {
+  /** Every pinned issue, in order; what an earlier attempt pinned gives way to it. */
+  @ArrayMaxSize(MAX_PINS)
+  @ArrayUnique()
+  @IsInt({ each: true })
+  numbers: number[];
 }
 
 export class FinishImportRequestDTO extends ImportAttemptDTO {

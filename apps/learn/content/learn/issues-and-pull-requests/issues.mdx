@@ -11,10 +11,11 @@ issue_comment    oldest first
 label            per repository: name, description, 6-hex color
 issue_label      issue ↔ label
 issue_assignee   issue ↔ user
+issue_pin        kept above the list, in order
 issue_event      opened, closed, reopened, renamed, labeled, assigned, … oldest first
 ```
 
-A pull request **is** an issue plus a `pull_request` row (`issue.isPullRequest`). Numbers, comments, labels, assignees and events are shared, exactly as on GitHub.
+A pull request **is** an issue plus a `pull_request` row (`issue.isPullRequest`). Numbers, comments, labels, assignees, pins and events are shared, exactly as on GitHub.
 
 The code: <Source path="apps/api/src/resources/issues/issues.service.ts" /> and its controller.
 
@@ -31,9 +32,15 @@ Two design choices worth knowing:
 - **`commentCount` is denormalized** onto the issue, so sort-by-comments is one indexed query. Writers bump it; the only cost of drift is sort order.
 - **Label AND is two queries**: first the issue ids carrying all labels (group-by-having), then the ordinary list scan with `inArray`. The main query stays shaped like every other list.
 
+## Pins
+
+`PUT …/issues/:number/pin` pins an issue or a pull request, and moves a pinned one when given a `position`; `DELETE` unpins. Each repository keeps up to three of each, counted apart, so <Source path="apps/api/src/resources/issues/issue-pins.service.ts" symbol="IssuePinsService" /> locks the repository's row while it counts. A pin is a row of its own: pinning leaves the issue's `updatedAt` alone, and closing leaves the pin.
+
+Ghost Sync copies the pins of issues both ways, and never those of pull requests, which GitHub cannot pin. An import from GitHub brings the pinned issues along.
+
 ## Permissions
 
-Reading, opening and commenting need `read` (anyone, on a public repository). Editing and closing need the author or `triage`. Labeling and assigning need `triage`; of what an author without it sends along, only the labels and assignees an issue template of the repository names are kept. Assignees are people with a role on the repository or a part in the issue. Managing the label list needs `write`.
+Reading, opening and commenting need `read` (anyone, on a public repository). Editing and closing need the author or `triage`. Labeling and assigning need `triage`; of what an author without it sends along, only the labels and assignees an issue template of the repository names are kept. Assignees are people with a role on the repository or a part in the issue. Managing the label list and pinning need `write`.
 
 ## The timeline
 

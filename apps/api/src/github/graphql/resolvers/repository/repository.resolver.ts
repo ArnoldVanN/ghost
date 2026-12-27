@@ -23,6 +23,7 @@ import {
   IssueConnection,
   IssueNode,
   IssueOrPullRequest,
+  PinnedIssueConnection,
 } from '../../types/issue.type.js';
 import { LabelConnection, LabelNode } from '../../types/label.type.js';
 import { RepositoryOwner } from '../../types/node.interface.js';
@@ -75,6 +76,21 @@ export class RepositoryResolver {
   @ResolveField(() => RefNode, { nullable: true })
   defaultBranchRef(@Parent() repository: RepositoryNode) {
     return toRefNode(repository.ghostId, repository.defaultBranch ?? 'main');
+  }
+
+  @ResolveField(() => PinnedIssueConnection, { nullable: true })
+  pinnedIssues(
+    @Parent() repository: RepositoryNode,
+    @Viewer() viewer: GithubViewer | null,
+    @Args('first', { type: () => Int, nullable: true }) first?: number,
+    @Args('last', { type: () => Int, nullable: true }) last?: number,
+    @Args('after', { type: () => String, nullable: true }) after?: string,
+  ) {
+    return this.repositories.pinnedIssues(repository, viewer, {
+      first,
+      last,
+      after,
+    });
   }
 
   @ResolveField(() => LabelConnection, { nullable: true })

@@ -25,6 +25,8 @@ export type EventPayloads = {
   'issue.unassigned': { issueId: string; assigneeId: string };
   'issue.labeled': { issueId: string; labelId: string };
   'issue.unlabeled': { issueId: string; labelId: string };
+  'issue.pinned': { issueId: string };
+  'issue.unpinned': { issueId: string };
   'issue.commented': { issueId: string; commentId: string };
   'issue.comment_edited': {
     issueId: string;

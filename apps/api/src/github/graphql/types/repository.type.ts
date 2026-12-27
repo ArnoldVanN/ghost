@@ -10,11 +10,7 @@ import {
 import { Connection } from '../connection.js';
 import { RepositoryPermission, RepositoryVisibility } from '../enums.js';
 import { GitSSHRemote, URI } from '../scalars.js';
-import {
-  Node,
-  RepositoryOwner,
-  UniformResourceLocatable,
-} from './node.interface.js';
+import { Node, UniformResourceLocatable } from './node.interface.js';
 import { BranchProtectionRuleNode } from './placeholders.type.js';
 
 @ObjectType('Ref', { implements: () => [Node] })

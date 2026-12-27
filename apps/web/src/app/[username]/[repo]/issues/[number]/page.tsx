@@ -13,6 +13,7 @@ import {
 import { pageLinks } from "@/lib/agent-pages";
 import { atLeast } from "@ghost/permissions";
 
+import { PinButton } from "@/components/issues/pin-button";
 import { AssigneeEditor } from "./assignee-editor";
 import { DeleteIssueButton } from "./delete-issue-button";
 import { LabelEditor } from "./label-editor";
@@ -124,6 +125,15 @@ export default async function IssuePage({
           viewer={viewer}
           canEdit={canTriage}
         />
+        {atLeast(role, "write") && (
+          <PinButton
+            username={username}
+            repo={repo}
+            number={Number(number)}
+            noun="issue"
+            pinned={issue.data.pinned}
+          />
+        )}
         {atLeast(role, "admin") && (
           <div className="border-t pt-4">
             <DeleteIssueButton

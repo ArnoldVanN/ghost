@@ -5,12 +5,14 @@ import {
   PlusIcon,
   TagsIcon,
 } from "lucide-react";
+import { atLeast } from "@ghost/permissions";
 import Link from "next/link";
 
 import { UserLink } from "@/components/users/user-link";
 import { FromNowHoverCard } from "@/components/from-now-card";
 import { issueFilters, issueSorts } from "@/components/issues/common";
 import { LabelBadge } from "@/components/issues/label-badge";
+import { PinnedThreads } from "@/components/issues/pinned-threads";
 import { LabelFilter } from "@/components/issues/label-filter";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +23,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { createServerClient, notFoundIfHidden } from "@/lib/api/server";
+import {
+  createServerClient,
+  getViewerRole,
+  notFoundIfHidden,
+} from "@/lib/api/server";
 import { cn } from "@/lib/utils";
 import { CursorPagination } from "@/components/cursor-pagination";
 import { ThreadStateIcon } from "@/components/thread-state";
@@ -49,7 +55,8 @@ export default async function IssuesPage({
   const cursor = stringParam(query.cursor);
 
   const client = await createServerClient();
-  const [issues, allLabels] = await Promise.all([
+  const filtered = Boolean(q || labels || assignee || author);
+  const [issues, allLabels, pinned, role] = await Promise.all([
     client.GET("/api/repositories/{username}/{repo}/issues", {
       params: {
         path: { username, repo },
@@ -69,6 +76,13 @@ export default async function IssuesPage({
     client.GET("/api/repositories/{username}/{repo}/labels", {
       params: { path: { username, repo } },
     }),
+    // Pins head the list as it opens, not a search of it or a later page.
+    filter === "open" && !filtered && !cursor
+      ? client.GET("/api/repositories/{username}/{repo}/issues/pinned", {
+          params: { path: { username, repo } },
+        })
+      : null,
+    getViewerRole(username, repo),
   ]);
 
   notFoundIfHidden(issues.response);
@@ -148,6 +162,14 @@ export default async function IssuesPage({
         </div>
       </div>
 
+      <PinnedThreads
+        username={username}
+        repo={repo}
+        pinned={pinned?.data?.pinned ?? []}
+        isPullRequest={false}
+        canPin={atLeast(role, "write")}
+      />
+
       <form action={base} className="flex flex-wrap items-center gap-2">
         <Input
           name="q"
@@ -177,7 +199,7 @@ export default async function IssuesPage({
         <Button type="submit" variant="outline" size="sm">
           Search
         </Button>
-        {(q || labels || assignee || author) && (
+        {filtered && (
           <Link
             href={href({
               q: undefined,
@@ -197,7 +219,7 @@ export default async function IssuesPage({
       <div className="overflow-hidden rounded-lg border">
         {issues.data.issues.length === 0 ? (
           <p className="py-16 text-center text-sm text-muted-foreground">
-            {q || labels || assignee || author
+            {filtered
               ? "No issues match this search."
               : filter === "all"
                 ? "This repository has no issues yet."

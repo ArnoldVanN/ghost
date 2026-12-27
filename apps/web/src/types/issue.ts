@@ -1,6 +1,7 @@
 import type { components } from "@/lib/api/v1";
 
 export type Issue = components["schemas"]["IssueDTO"];
+export type PinnedIssue = components["schemas"]["PinnedIssueDTO"];
 export type IssueLabel = components["schemas"]["LabelDTO"];
 export type IssueTemplateChooser =
   components["schemas"]["GetIssueTemplatesResponseDTO"];

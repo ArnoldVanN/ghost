@@ -28,6 +28,7 @@ import type { GithubViewer } from '../../../auth/github-request.js';
 import { ChecksService } from '../../../../resources/checks/checks.service.js';
 import { CommitChecksService } from '../../../../resources/checks/commit-checks.service.js';
 import { CommitStatusesService } from '../../../../resources/commit-statuses/commit-statuses.service.js';
+import { PinnedIssueNode } from '../../types/issue.type.js';
 import { RepositoryNodesService } from '../repository/repository-nodes.service.js';
 
 @Injectable()
@@ -148,6 +149,12 @@ export class ViewerService {
     if (decoded?.type === 'Issue' || decoded?.type === 'PullRequest') {
       const found = await this.repositories.issueById(decoded.id, viewer);
       return found?.kind === decoded.type ? found : null;
+    }
+    if (decoded?.type === 'PinnedIssue') {
+      const issue = await this.repositories.issueById(decoded.id, viewer);
+      return issue?.kind === 'Issue' && issue.isPinned
+        ? Object.assign(new PinnedIssueNode(), { id, issue })
+        : null;
     }
     if (decoded?.type === 'IssueComment') {
       const comment = await commentOf(this.db, decoded.id);

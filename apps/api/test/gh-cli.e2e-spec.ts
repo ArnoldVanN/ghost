@@ -376,6 +376,18 @@ describe.skipIf(!hasBackends || !GH_E2E_HOST)('gh CLI', () => {
     expect(out).toMatch(new RegExp(`/${username}/tools/issues/\\d+`));
   });
 
+  it('pins and unpins an issue', async () => {
+    const repo = `${GH_E2E_HOST}/${username}/tools`;
+    const isPinned = async () =>
+      JSON.parse(
+        await ok(['issue', 'view', '1', '-R', repo, '--json', 'isPinned']),
+      ).isPinned as boolean;
+    await ok(['issue', 'pin', '1', '-R', repo]);
+    expect(await isPinned()).toBe(true);
+    await ok(['issue', 'unpin', '1', '-R', repo]);
+    expect(await isPinned()).toBe(false);
+  });
+
   it('comments on, edits, closes and reopens an issue', async () => {
     const repo = `${GH_E2E_HOST}/${username}/tools`;
     await ok(['issue', 'comment', '1', '-R', repo, '--body', 'From gh']);
@@ -766,6 +778,28 @@ describe.skipIf(!hasBackends || !GH_E2E_HOST)('gh CLI', () => {
       expect(await view('isDraft')).toEqual({ isDraft: true });
       await ok(['pr', 'ready', number, '-R', repo()]);
       expect(await view('isDraft')).toEqual({ isDraft: false });
+    });
+
+    it('pins a pull request, and unpins it over GraphQL, as gh issue unpin takes none', async () => {
+      const pinned = async () =>
+        (
+          await api
+            .get(`/api/repositories/${username}/tools/issues/pinned`)
+            .query({ pullRequests: true })
+            .expect(200)
+        ).body.pinned.map((pull: { number: number }) => String(pull.number));
+      await ok(['issue', 'pin', number, '-R', repo()]);
+      expect(await pinned()).toEqual([number]);
+      const { id } = await view('id');
+      await ok([
+        'api',
+        'graphql',
+        '-f',
+        'query=mutation($id: ID!) { unpinIssue(input: { issueId: $id }) { clientMutationId } }',
+        '-f',
+        `id=${id}`,
+      ]);
+      expect(await pinned()).toEqual([]);
     });
 
     it('checks out a pull request', async () => {

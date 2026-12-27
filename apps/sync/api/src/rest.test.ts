@@ -211,6 +211,47 @@ test("graphql errors in a 200 throw", async () => {
   expect((error as RestError).body).toEqual(errors);
 });
 
+test("a graphql rate limit in a 200 is waited out, not taken for a refusal", async () => {
+  const limited = {
+    status: 200,
+    body: {
+      errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }],
+    },
+  };
+  const waited = setup([limited, { status: 200, body: { data: { ok: 1 } } }]);
+  expect(await waited.rest.graphql<unknown>("mutation { x }", {})).toEqual({
+    ok: 1,
+  });
+
+  const spent = setup([
+    {
+      ...limited,
+      headers: {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": String(NOW / 1000 + 600),
+      },
+    },
+  ]);
+  const error = await spent.rest
+    .graphql("mutation { x }", {})
+    .catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(RateLimitedError);
+  expect((error as RateLimitedError).waitMs).toBe(600_000);
+});
+
+test("a graphql rate limit is known by its type, however it is worded", async () => {
+  for (const type of ["RATE_LIMITED", "RATE_LIMIT"]) {
+    const { rest, requests } = setup([
+      { status: 200, body: { errors: [{ type, message: "Slow down" }] } },
+      { status: 200, body: { data: { ok: 1 } } },
+    ]);
+    expect(await rest.graphql<unknown>("mutation { x }", {})).toEqual({
+      ok: 1,
+    });
+    expect(requests).toHaveLength(2);
+  }
+});
+
 test("every request carries a timeout", async () => {
   const { rest, requests } = setup([{ status: 200, body: {} }]);
   await rest.request("GET", "/x");

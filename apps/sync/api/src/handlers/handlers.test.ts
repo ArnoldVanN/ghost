@@ -134,6 +134,26 @@ describe("Ghost events", () => {
       g({ kind: "issue", from: "ghost", number: 12, deleted: false }),
     ],
     [
+      "issue.pinned",
+      ghost("issue.pinned", { issue: { number: 12 } }),
+      g({ kind: "pin", from: "ghost", number: 12 }),
+    ],
+    [
+      "issue.unpinned",
+      ghost("issue.unpinned", { issue: { number: 12 } }),
+      g({ kind: "pin", from: "ghost", number: 12 }),
+    ],
+    [
+      "issue.pinned",
+      ghost("issue.pinned", { pullRequest: { number: 3 } }),
+      null,
+    ],
+    [
+      "issue.unpinned",
+      ghost("issue.unpinned", { pullRequest: { number: 3 } }),
+      null,
+    ],
+    [
       "issue.closed",
       ghost("issue.closed", { issue: { number: 12 } }),
       g({ kind: "issue", from: "ghost", number: 12, deleted: false }),
@@ -496,6 +516,18 @@ describe("GitHub events", () => {
       "issues",
       github("opened", { issue: { number: 5 } }),
       h({ kind: "issue", from: "github", number: 5, deleted: false }),
+    ],
+    [
+      "issues pinned",
+      "issues",
+      github("pinned", { issue: { number: 5 } }),
+      h({ kind: "pin", from: "github", number: 5 }),
+    ],
+    [
+      "issues unpinned",
+      "issues",
+      github("unpinned", { issue: { number: 5 } }),
+      h({ kind: "pin", from: "github", number: 5 }),
     ],
     [
       "issues labeled",

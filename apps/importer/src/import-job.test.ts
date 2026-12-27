@@ -15,6 +15,7 @@ import {
 } from "./github.ts";
 import {
   commentPages,
+  importPins,
   issueFrom,
   type Job,
   releaseFrom,
@@ -136,6 +137,39 @@ test("commentPages reads past GitHub's page cap in windows", async () => {
     "/repos/o/r/issues/comments?sort=updated&direction=asc",
   );
   expect(paths.at(-1)).toContain("since=2024-01-01T00:05:00Z");
+});
+
+describe("importPins", () => {
+  const run = async (graphql: () => Promise<unknown>, signal?: AbortSignal) => {
+    const sent: number[][] = [];
+    const logged: string[] = [];
+    await importPins(
+      { graphql: graphql as GitHubClient["graphql"] },
+      { pins: async (numbers) => void sent.push(numbers) },
+      "octo/repo",
+      signal ?? new AbortController().signal,
+      (line) => logged.push(line),
+    );
+    return { sent, logged };
+  };
+
+  test("sends the pinned issues in GitHub's order", async () => {
+    const nodes = [{ issue: { number: 12 } }, { issue: { number: 3 } }];
+    const repository = { pinnedIssues: { nodes } };
+    expect(await run(async () => ({ repository }))).toEqual({
+      sent: [[12, 3]],
+      logged: [],
+    });
+  });
+
+  test("sends nothing when GitHub does not tell, as an empty list would unpin what an earlier attempt pinned", async () => {
+    const refused = () => Promise.reject(new Error("GitHub answered 502"));
+    expect(await run(refused)).toEqual({
+      sent: [],
+      logged: ["pins skipped: Error: GitHub answered 502"],
+    });
+    await expect(run(refused, AbortSignal.abort())).rejects.toThrow("502");
+  });
 });
 
 test("releaseFrom turns empty names and bodies into null", () => {

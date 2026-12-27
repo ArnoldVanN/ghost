@@ -687,6 +687,13 @@
       "when": 1798377230909,
       "tag": "0097_credential_and_push_provenance",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1798389149142,
+      "tag": "0098_issue_pins",
+      "breakpoints": true
     }
   ]
 }

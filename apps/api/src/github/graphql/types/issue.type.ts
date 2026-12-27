@@ -1,4 +1,4 @@
-import { createUnionType, Field, ObjectType } from '@nestjs/graphql';
+import { createUnionType, Field, ID, ObjectType } from '@nestjs/graphql';
 
 import { Connection } from '../connection.js';
 import { IssueState, IssueStateReason } from '../enums.js';
@@ -28,6 +28,19 @@ export class IssueNode extends IssueOrPullRequestFields {
 }
 
 export const IssueConnection = Connection(IssueNode, 'Issue');
+
+@ObjectType('PinnedIssue', { implements: () => [Node] })
+export class PinnedIssueNode {
+  kind = 'PinnedIssue' as const;
+
+  @Field(() => ID)
+  id: string;
+
+  @Field(() => IssueNode)
+  issue: IssueNode;
+}
+
+export const PinnedIssueConnection = Connection(PinnedIssueNode, 'PinnedIssue');
 
 export const IssueOrPullRequest = createUnionType({
   name: 'IssueOrPullRequest',

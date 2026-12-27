@@ -14,10 +14,12 @@ import {
 import {
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import type { UserSession } from '@thallesp/nestjs-better-auth';
 
@@ -45,12 +47,22 @@ import {
   SetIssueAssigneesRequestDTO,
   SetIssueLabelsRequestDTO,
 } from './dto/label.dto.js';
+import {
+  GetPinnedIssuesQueryDTO,
+  GetPinnedIssuesResponseDTO,
+  MAX_PINS,
+  PinIssueRequestDTO,
+} from './dto/issue-pin.dto.js';
+import { IssuePinsService } from './issue-pins.service.js';
 import { IssuesService } from './issues.service.js';
 
 @Controller('repositories/:username/:repo/issues')
 @ApiTags('Issues')
 export class IssuesController {
-  constructor(private readonly issues: IssuesService) {}
+  constructor(
+    private readonly issues: IssuesService,
+    private readonly pins: IssuePinsService,
+  ) {}
 
   @Post()
   @ApiOperation({ summary: 'Open an issue' })
@@ -86,6 +98,73 @@ export class IssuesController {
       repo,
       requesterId: session?.user?.id,
       query,
+    });
+  }
+
+  // Ahead of `:number`, which would refuse the word.
+  @Get('pinned')
+  @SignInOptional()
+  @ApiOperation({
+    summary: 'List pinned issues, or pinned pull requests',
+    description: `Up to ${MAX_PINS} of each, in pinned order.`,
+  })
+  @ApiOkResponse({ type: GetPinnedIssuesResponseDTO })
+  @ApiNotFoundResponse({ type: ErrorResponseDTO })
+  getPinned(
+    @Param('username', TransformToLowercasePipe) username: string,
+    @Param('repo', TransformToLowercasePipe) repo: string,
+    @Query() { pullRequests }: GetPinnedIssuesQueryDTO,
+    @Session() session: UserSession,
+  ) {
+    return this.pins.list({
+      username,
+      repo,
+      requesterId: session?.user?.id,
+      pullRequests,
+    });
+  }
+
+  @Put(':number/pin')
+  @ApiOperation({
+    summary: 'Pin an issue or pull request, or move a pinned one',
+    description: `Needs write access. A repository pins up to ${MAX_PINS} issues and ${MAX_PINS} pull requests.`,
+  })
+  @ApiOkResponse({ schema: { type: 'object' } })
+  @ApiForbiddenResponse({ type: ErrorResponseDTO })
+  @ApiNotFoundResponse({ type: ErrorResponseDTO })
+  @ApiUnprocessableEntityResponse({ type: ErrorResponseDTO })
+  pin(
+    @Param('username', TransformToLowercasePipe) username: string,
+    @Param('repo', TransformToLowercasePipe) repo: string,
+    @Param('number', ParseIntPipe) number: number,
+    @Body() { position }: PinIssueRequestDTO,
+    @Session() session: UserSession,
+  ) {
+    return this.pins.pin({
+      username,
+      repo,
+      number,
+      requesterId: session.user.id,
+      position,
+    });
+  }
+
+  @Delete(':number/pin')
+  @ApiOperation({ summary: 'Unpin an issue or pull request' })
+  @ApiOkResponse({ schema: { type: 'object' } })
+  @ApiForbiddenResponse({ type: ErrorResponseDTO })
+  @ApiNotFoundResponse({ type: ErrorResponseDTO })
+  unpin(
+    @Param('username', TransformToLowercasePipe) username: string,
+    @Param('repo', TransformToLowercasePipe) repo: string,
+    @Param('number', ParseIntPipe) number: number,
+    @Session() session: UserSession,
+  ) {
+    return this.pins.unpin({
+      username,
+      repo,
+      number,
+      requesterId: session.user.id,
     });
   }
 

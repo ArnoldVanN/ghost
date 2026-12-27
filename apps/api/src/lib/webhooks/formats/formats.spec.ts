@@ -415,6 +415,18 @@ describe('messageOf', () => {
       null,
     ],
     [
+      { event: 'issue.pinned', issue: thread },
+      'ada pinned issue #7: Bell count',
+      thread.htmlUrl,
+      null,
+    ],
+    [
+      { event: 'issue.unpinned', issue: thread },
+      'ada unpinned issue #7: Bell count',
+      thread.htmlUrl,
+      null,
+    ],
+    [
       { event: 'issue.unlabeled', issue: thread, label },
       'ada removed the label bug from issue #7: Bell count',
       thread.htmlUrl,

@@ -640,6 +640,67 @@ describe.skipIf(!CONNECTION)('GitHub imports', () => {
       expect((await read()).comments).toEqual([]);
     });
 
+    it('pins the issues given, in order, in place of an earlier attempt’s, and never a pull request', async () => {
+      await writer.writeIssues(repositoryId, [
+        issue,
+        { ...issue, number: 4 },
+        { ...issue, number: 5, pullRequest },
+      ]);
+      const pinned = async () =>
+        (
+          await db
+            .select({ number: schema.issue.number })
+            .from(schema.issuePin)
+            .innerJoin(
+              schema.issue,
+              eq(schema.issue.id, schema.issuePin.issueId),
+            )
+            .where(eq(schema.issue.repositoryId, repositoryId))
+            .orderBy(schema.issuePin.position)
+        ).map(({ number }) => number);
+
+      await writer.writePins(repositoryId, [4, 99, 3]);
+      expect(await pinned()).toEqual([4, 3]);
+      await writer.writePins(repositoryId, [3, 5]);
+      expect(await pinned()).toEqual([3]);
+
+      // Someone pins the imported pull request before a retry.
+      const [pull] = await db
+        .select({ id: schema.issue.id })
+        .from(schema.issue)
+        .where(
+          and(
+            eq(schema.issue.repositoryId, repositoryId),
+            eq(schema.issue.number, 5),
+          ),
+        );
+      await db
+        .insert(schema.issuePin)
+        .values({ issueId: pull!.id, position: 0 });
+      await writer.writePins(repositoryId, []);
+      expect(await pinned()).toEqual([5]);
+    });
+
+    it('waits for a pin being made, so the two cannot pass the limit together', async () => {
+      await writer.writeIssues(repositoryId, [issue]);
+      let written = false;
+      let writing: Promise<void> | undefined;
+      await db.transaction(async (tx) => {
+        await tx
+          .select({ id: schema.repository.id })
+          .from(schema.repository)
+          .where(eq(schema.repository.id, repositoryId))
+          .for('no key update');
+        writing = writer.writePins(repositoryId, [3]).then(() => {
+          written = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(written).toBe(false);
+      });
+      await writing;
+      expect(written).toBe(true);
+    });
+
     it('writes nothing for an empty batch', async () => {
       await writer.writeIssues(repositoryId, []);
       expect(

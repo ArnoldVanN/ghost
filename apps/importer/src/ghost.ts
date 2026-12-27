@@ -89,6 +89,11 @@ export class GhostCallbacks {
     return this.post("comments", { comments });
   }
 
+  /** The numbers of every pinned issue, in order. */
+  pins(numbers: number[]) {
+    return this.post("pins", { numbers });
+  }
+
   finish(outcome: Outcome) {
     return this.post("finish", outcome);
   }

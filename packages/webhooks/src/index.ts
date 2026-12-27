@@ -1,6 +1,6 @@
 import type { AppPermission } from "@ghost/permissions";
 
-/** Every event a webhook can subscribe to, in the order the picker lists them, with the app permission it needs at `read`. Pull requests have their own lifecycle events; labels, assignees and comments use the `issue.*` names for both. */
+/** Every event a webhook can subscribe to, in the order the picker lists them, with the app permission it needs at `read`. Pull requests have their own lifecycle events; labels, assignees, pins and comments use the `issue.*` names for both. */
 export const WEBHOOK_EVENTS = {
   push: { label: "Someone pushes to a branch or tag", permission: "contents" },
   "issue.opened": { label: "An issue is opened", permission: "issues" },
@@ -19,6 +19,14 @@ export const WEBHOOK_EVENTS = {
   },
   "issue.unlabeled": {
     label: "A label is removed from an issue or pull request",
+    permission: "issues",
+  },
+  "issue.pinned": {
+    label: "An issue or pull request is pinned",
+    permission: "issues",
+  },
+  "issue.unpinned": {
+    label: "An issue or pull request is unpinned",
     permission: "issues",
   },
   "issue.commented": {

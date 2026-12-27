@@ -89,6 +89,26 @@ export class GitHubClient {
     return (await response.json()) as T;
   }
 
+  /** Throws when GitHub answers with errors, which it does with a 200. */
+  async graphql<T>(
+    query: string,
+    variables: Record<string, unknown>,
+  ): Promise<T> {
+    const response = await this.request(new URL("/graphql", API), {
+      query,
+      variables,
+    });
+    const { data, errors } = (await response.json()) as {
+      data: T;
+      errors?: { message: string }[];
+    };
+    if (errors?.length)
+      throw new Error(
+        `GitHub refused a query: ${errors.map(({ message }) => message).join("; ")}`,
+      );
+    return data;
+  }
+
   /** Follows `Link: rel="next"` and yields one page at a time, so a repository with fifty thousand issues is never held in memory at once. The next page is requested before this one is handed over, so GitHub's latency overlaps the caller's work. */
   async *pages<T>(path: string): AsyncGenerator<T[]> {
     const first = new URL(path, API);
@@ -104,9 +124,11 @@ export class GitHubClient {
     }
   }
 
-  private async request(url: URL): Promise<Response> {
+  /** A GET, or with `body` a POST of it. */
+  private async request(url: URL, body?: object): Promise<Response> {
     for (;;) {
       const response = await this.fetchImpl(url, {
+        ...(body && { method: "POST", body: JSON.stringify(body) }),
         headers: {
           Accept: "application/vnd.github+json",
           Authorization: `Bearer ${this.token}`,

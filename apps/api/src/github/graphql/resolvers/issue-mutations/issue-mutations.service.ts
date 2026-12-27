@@ -20,6 +20,7 @@ import {
 import { toIssueCommentNode } from '../../../../lib/github/nodes.js';
 import { organizationTeams } from '../../../../lib/organizations/team-slug.js';
 import { RepositoryForbiddenError } from '../../../../lib/repositories/access/repository-access.errors.js';
+import { IssuePinsService } from '../../../../resources/issues/issue-pins.service.js';
 import { IssuesService } from '../../../../resources/issues/issues.service.js';
 import type { GithubViewer } from '../../../auth/github-request.js';
 import { requireWriteScope } from '../../../auth/require-scopes.js';
@@ -45,6 +46,7 @@ export class IssueMutationsService {
     private readonly issues: IssuesService,
     private readonly repositories: RepositoryNodesService,
     private readonly issueNodes: IssueNodesService,
+    private readonly pins: IssuePinsService,
   ) {}
 
   async createIssue(
@@ -185,6 +187,53 @@ export class IssueMutationsService {
       }),
     );
     return { clientMutationId: input.clientMutationId, repository };
+  }
+
+  pinIssue(
+    input: M.PinIssueInput,
+    viewer: GithubViewer | null,
+    loaders: Loaders,
+  ) {
+    return this.setPin('PinIssue', input, viewer, loaders, (ref) =>
+      this.pins.pin(ref),
+    );
+  }
+
+  unpinIssue(
+    input: M.UnpinIssueInput,
+    viewer: GithubViewer | null,
+    loaders: Loaders,
+  ) {
+    return this.setPin('UnpinIssue', input, viewer, loaders, (ref) =>
+      this.pins.unpin(ref),
+    );
+  }
+
+  private async setPin(
+    mutation: 'PinIssue' | 'UnpinIssue',
+    input: M.PinIssueInput,
+    viewer: GithubViewer | null,
+    loaders: Loaders,
+    run: (ref: IssueRef) => Promise<unknown>,
+  ) {
+    const signedIn = this.require(viewer, mutation);
+    const { repository, ref } = await this.issueRef(
+      input.issueId,
+      signedIn,
+      SUBJECTS,
+    );
+    requireWriteScope(
+      signedIn,
+      mutation[0]!.toLowerCase() + mutation.slice(1),
+      repository,
+    );
+    await this.write(mutation, signedIn.userId, loaders, () => run(ref));
+    const subject = await this.subject(repository, ref, signedIn);
+    return {
+      clientMutationId: input.clientMutationId,
+      // The field is an Issue, which a pull request is not: its merged state and missing isPinned would fail the answer after the write.
+      issue: subject.kind === 'Issue' ? subject : null,
+    };
   }
 
   async addComment(
