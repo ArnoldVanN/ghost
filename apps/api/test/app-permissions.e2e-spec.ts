@@ -5,6 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 import { type Database, schema } from '@ghost/db';
+import type { AppPermissions } from '@ghost/permissions';
 import { App } from '@octokit/app';
 import { Octokit } from '@octokit/core';
 import type { INestApplication } from '@nestjs/common';
@@ -26,6 +27,7 @@ import {
 } from '../src/lib/apps/graphql-permissions.js';
 import type { Auth } from '../src/lib/auth.js';
 import { IssueReferencesService } from '../src/services/issues/issue-references.service.js';
+import { UserTokensService } from '../src/services/apps/user-tokens.service.js';
 import { hasBackends, signUp, startApp } from './harness.js';
 
 const FORBIDDEN = 'Resource not accessible by integration';
@@ -188,7 +190,11 @@ describe.skipIf(!hasBackends)('App permissions on installation tokens', () => {
           { installation_id: installationId, ...narrowing },
         )
       ).data.token;
-    return { botLogin: body.botLogin as string, mint };
+    return {
+      botLogin: body.botLogin as string,
+      slug: body.slug as string,
+      mint,
+    };
   };
   const git = (cwd: string, ...args: string[]) =>
     promisify(execFile)(
@@ -662,6 +668,39 @@ describe.skipIf(!hasBackends)('App permissions on installation tokens', () => {
     await pushClosing(await both.mint(), r1);
     expect(await stateOf(issues.narrowedAway)).toBe('closed');
     expect(await stateOf(issues.otherInstallation)).toBe('open');
+
+    // The same for a user acting through an app, who could close all of these themselves.
+    const { slug } = await installedApp(
+      { contents: 'write', issues: 'write' },
+      [
+        {
+          cookie: installer.cookie,
+          account: installerName,
+          repositories: [r1],
+        },
+      ],
+    );
+    const [{ appId }] = await db
+      .select({ appId: schema.app.id })
+      .from(schema.app)
+      .where(eq(schema.app.slug, slug));
+    const userToken = async (permissions: AppPermissions | null) =>
+      (
+        await app.get(UserTokensService, { strict: false }).mint(db, {
+          appId,
+          userId: installer.userId,
+          expires: false,
+          scope: { installationId: null, permissions, repositoryIds: null },
+        })
+      ).token;
+    issues.own = `${installerName}/${r1}#${await openIssue(installer, `${installerName}/${r1}`)}`;
+    issues.narrowedAway = `${installerName}/${pub}#${await openIssue(installer, `${installerName}/${pub}`)}`;
+
+    await pushClosing(await userToken({ contents: 'write' }), r1);
+    expect(await stateOf(issues.own)).toBe('open');
+    await pushClosing(await userToken(null), r1);
+    expect(await stateOf(issues.own)).toBe('closed');
+    expect(await stateOf(issues.narrowedAway)).toBe('open');
   }, 60_000);
 
   it('leaves users alone', async () => {

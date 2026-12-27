@@ -1,5 +1,6 @@
 import { Controller, Get, Param, Query, Session } from '@nestjs/common';
 import {
+  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -10,6 +11,7 @@ import type { UserSession } from '@thallesp/nestjs-better-auth';
 import { SignInOptional } from '../../auth/api-key-auth.guard.js';
 import { ErrorResponseDTO } from '../../domain/http.js';
 import {
+  AssigneeSuggestionQueryDTO,
   SuggestedIssuesResponseDTO,
   SuggestedUsersResponseDTO,
   SuggestionQueryDTO,
@@ -25,7 +27,7 @@ export class SuggestionsController {
   @Get('users')
   @SignInOptional()
   @ApiOperation({
-    summary: 'Suggest people to mention or assign',
+    summary: 'Suggest people to mention',
     description:
       'Up to eight users whose username, or a word of whose display name, starts with `q`, people involved in the repository first.',
   })
@@ -42,6 +44,30 @@ export class SuggestionsController {
       repo,
       requesterId: session?.user?.id,
       q: query.q,
+    });
+  }
+
+  @Get('assignees')
+  @ApiOperation({
+    summary: 'Suggest people to assign',
+    description:
+      'Up to eight users who may be assigned, whose username, or a word of whose display name, starts with `q`. Needs triage.',
+  })
+  @ApiOkResponse({ type: SuggestedUsersResponseDTO })
+  @ApiForbiddenResponse({ type: ErrorResponseDTO })
+  @ApiNotFoundResponse({ type: ErrorResponseDTO })
+  suggestAssignees(
+    @Param('username', TransformToLowercasePipe) username: string,
+    @Param('repo', TransformToLowercasePipe) repo: string,
+    @Query() { q, number }: AssigneeSuggestionQueryDTO,
+    @Session() session: UserSession,
+  ) {
+    return this.suggestions.assignees({
+      username,
+      repo,
+      requesterId: session.user.id,
+      q,
+      number,
     });
   }
 

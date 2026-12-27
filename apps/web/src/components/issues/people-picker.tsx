@@ -19,12 +19,13 @@ import {
   ComboboxValue,
   useComboboxAnchor,
 } from "@/components/ui/combobox";
-import { suggestReviewers, suggestUsers } from "@/lib/suggestions";
+import { suggestAssignees, suggestReviewers } from "@/lib/suggestions";
 
-/** Picks up to ten assignees by searching usernames. Opened empty, it offers the people involved in the repository, and the viewer can assign themselves in one click. Given a pull request, it picks up to fifteen of its requestable reviewers instead, teams written `org/team` as GitHub does. */
+/** Picks up to ten assignees by searching usernames among those who can be assigned, on `issue` its author and commenters too. The viewer can assign themselves in one click. Given a pull request, it picks up to fifteen of its requestable reviewers instead, teams written `org/team` as GitHub does. */
 export function PeoplePicker({
   username,
   repo,
+  issue,
   pullRequest,
   value,
   known = [],
@@ -35,6 +36,8 @@ export function PeoplePicker({
 }: {
   username: string;
   repo: string;
+  /** The issue or pull request being assigned; unset for one not opened yet. */
+  issue?: number;
   pullRequest?: number;
   value: string[];
   /** People already picked, whose names no search has loaded yet. */
@@ -52,12 +55,25 @@ export function PeoplePicker({
 
   const { data: { users, teams } = { users: [], teams: [] }, isFetching } =
     useQuery({
-      queryKey: ["people-suggestions", username, repo, pullRequest, search],
+      queryKey: [
+        "people-suggestions",
+        username,
+        repo,
+        issue,
+        pullRequest,
+        search,
+      ],
       placeholderData: keepPreviousData,
       staleTime: 30_000,
       queryFn: async () =>
         pullRequest === undefined
-          ? { users: await suggestUsers({ username, repo }, search), teams: [] }
+          ? {
+              users: await suggestAssignees(
+                { username, repo, number: issue },
+                search,
+              ),
+              teams: [],
+            }
           : suggestReviewers({ username, repo, number: pullRequest }, search),
     });
   const byName = new Map<string, { name: string | null; image: string | null }>(

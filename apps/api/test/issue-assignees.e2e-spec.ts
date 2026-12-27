@@ -134,4 +134,49 @@ describe.skipIf(!hasBackends)('issue assignees', () => {
       { resource: 'Issue', field: 'assignees', code: 'invalid' },
     ]);
   });
+
+  it('suggests those who can be assigned, to those who can assign', async () => {
+    const { number } = await open(outsider);
+    const suggest = (who: Account, query: object) =>
+      api()
+        .get(`/api/repositories/${repo}/suggestions/assignees`)
+        .query(query)
+        .set('cookie', who.cookie);
+    const names = async (query: object) =>
+      (await suggest(owner, query).expect(200)).body.users.map(
+        (user: { username: string }) => user.username,
+      );
+    expect(await names({})).toEqual([owner.username]);
+    expect(await names({ q: bystander.username })).toEqual([]);
+    expect(await names({ q: outsider.username })).toEqual([]);
+    expect(await names({ number })).toEqual(
+      [outsider.username, owner.username].sort(),
+    );
+    await suggest(outsider, { number }).expect(403);
+  });
+
+  it('takes labels too only from someone who can triage', async () => {
+    for (const name of ['bug', 'triaged'])
+      await api()
+        .post(`/api/repositories/${repo}/labels`)
+        .set('cookie', owner.cookie)
+        .send({ name, color: 'd73a4a' })
+        .expect(201);
+    const create = async (who: Account) =>
+      (
+        await api()
+          .post(`/api/repositories/${repo}/issues`)
+          .set('cookie', who.cookie)
+          .send({ title: 'Labelled', labels: ['bug'] })
+          .expect(201)
+      ).body as { number: number; labels: { name: string }[] };
+    expect((await create(owner)).labels).toHaveLength(1);
+    const { number, labels } = await create(outsider);
+    expect(labels).toEqual([]);
+    await api()
+      .put(`/api/repositories/${repo}/issues/${number}/labels`)
+      .set('cookie', outsider.cookie)
+      .send({ names: ['triaged'] })
+      .expect(403);
+  });
 });

@@ -16,6 +16,8 @@ import { GithubModule } from './github/github.module.js';
 import { createAuth } from './lib/auth.js';
 import { githubOAuthConfig } from './lib/imports/importer.js';
 import { MailModule, mailConfigured } from './mail/mail.module.js';
+import { rateLimitBudgets } from './lib/rate-limit/budgets.js';
+import { RateLimiterService } from './services/rate-limit/rate-limiter.service.js';
 import { emailVerificationEnabled } from './lib/users/email-verification.js';
 import { MailService } from './mail/mail.service.js';
 import { AttachmentsModule } from './resources/attachments/attachments.module.js';
@@ -82,6 +84,7 @@ const parses = (type: string) => (req: IncomingMessage) => {
         MailService,
         AvatarStorageService,
         AuthRateLimitMiddleware,
+        RateLimiterService,
       ],
       useFactory: (
         db: Database,
@@ -89,6 +92,7 @@ const parses = (type: string) => (req: IncomingMessage) => {
         mail: MailService,
         avatars: AvatarStorageService,
         authRateLimit: AuthRateLimitMiddleware,
+        limiter: RateLimiterService,
       ) => ({
         // Runs ahead of Better Auth's handler, which Nest's guards never see.
         middleware: (req: Request, res: Response, next: () => void) =>
@@ -99,6 +103,21 @@ const parses = (type: string) => (req: IncomingMessage) => {
           urlencoded: { type: parses('application/x-www-form-urlencoded') },
         },
         auth: createAuth(db, {
+          failedSignIns: {
+            exhausted: async (account) =>
+              !(
+                await limiter.peek(
+                  rateLimitBudgets(config).accountFailedSignIn,
+                  account,
+                )
+              ).allowed,
+            record: async (account) => {
+              await limiter.consume(
+                rateLimitBudgets(config).accountFailedSignIn,
+                account,
+              );
+            },
+          },
           secret: config.getOrThrow<string>('BETTER_AUTH_SECRET'),
           baseURL: config.getOrThrow<string>('BETTER_AUTH_URL'),
           trustedOrigins: config

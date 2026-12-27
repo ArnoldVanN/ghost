@@ -2,7 +2,7 @@ import { apiClient, unwrap } from "@/lib/api/client";
 
 type RepositoryRef = { username: string; repo: string };
 
-/** People to mention or assign whose username starts with `q`, those involved in the repository first; with `q` empty, only the involved. */
+/** People to mention whose username starts with `q`, those involved in the repository first; with `q` empty, only the involved. */
 export async function suggestUsers(
   { username, repo }: RepositoryRef,
   q: string,
@@ -10,6 +10,19 @@ export async function suggestUsers(
   const data = await unwrap(
     apiClient.GET("/api/repositories/{username}/{repo}/suggestions/users", {
       params: { path: { username, repo }, query: { q } },
+    }),
+  );
+  return data.users;
+}
+
+/** People who may be assigned whose username starts with `q`: those with a role on the repository, and on issue `number` its author and commenters. */
+export async function suggestAssignees(
+  { username, repo, number }: RepositoryRef & { number?: number },
+  q: string,
+) {
+  const data = await unwrap(
+    apiClient.GET("/api/repositories/{username}/{repo}/suggestions/assignees", {
+      params: { path: { username, repo }, query: { q, number } },
     }),
   );
   return data.users;

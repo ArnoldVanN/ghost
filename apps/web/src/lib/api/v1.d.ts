@@ -2081,7 +2081,7 @@ export interface paths {
         };
         /**
          * Users and teams a review can be requested from
-         * @description Up to twenty users with a role of their own on the repository, other than the author, whose username starts with `q`, and the teams the repository is shared with whose slug contains it; `q` written `org/team` matches teams by the part after the slash. Needs the triage role, as requesting does.
+         * @description Up to twenty users with a role of their own on the repository, other than the author, whose username, or a word of whose display name, starts with `q`, and the teams the repository is shared with whose slug contains it; `q` written `org/team` matches teams by the part after the slash. Needs the triage role, as requesting does.
          */
         get: operations["ReviewRequestsController_listRequestableReviewers"];
         put?: never;
@@ -2362,10 +2362,30 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Suggest people to mention or assign
-         * @description Up to eight users whose username starts with `q`, people involved in the repository first.
+         * Suggest people to mention
+         * @description Up to eight users whose username, or a word of whose display name, starts with `q`, people involved in the repository first.
          */
         get: operations["SuggestionsController_suggestUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repositories/{username}/{repo}/suggestions/assignees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Suggest people to assign
+         * @description Up to eight users who may be assigned, whose username, or a word of whose display name, starts with `q`. Needs triage.
+         */
+        get: operations["SuggestionsController_suggestAssignees"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2389,40 +2409,6 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/repositories/{username}/{repo}/revisions/{targetType}/{targetId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Every version of an issue, pull request, comment or review's text */
-        get: operations["ContentEditsController_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/repositories/{username}/{repo}/revisions/{revisionId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete a past version's text */
-        delete: operations["ContentEditsController_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2483,6 +2469,40 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repositories/{username}/{repo}/revisions/{targetType}/{targetId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every version of an issue, pull request, comment or review's text */
+        get: operations["ContentEditsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repositories/{username}/{repo}/revisions/{revisionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a past version's text */
+        delete: operations["ContentEditsController_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7788,31 +7808,6 @@ export interface components {
         SuggestedIssuesResponseDTO: {
             issues: components["schemas"]["SuggestedIssueDTO"][];
         };
-        /** @enum {string} */
-        HistoryTarget: "issue" | "issue_comment" | "review" | "review_comment";
-        ContentRevisionDTO: {
-            /** @description What deletes this version; null for the current text, which cannot be deleted. */
-            id: string | null;
-            /** @description The whole text as this version left it; null once deleted. */
-            body: string | null;
-            /** @description Who wrote this version. */
-            editorUsername: string | null;
-            /** @description Display name; for an app’s bot, the app’s name. */
-            editorName: string | null;
-            /** Format: date-time */
-            editedAt: string;
-            /** Format: date-time */
-            deletedAt: string | null;
-            deletedByUsername: string | null;
-            /** @description Display name. */
-            deletedByName: string | null;
-            /** @description True for whoever wrote this version and for admins. */
-            viewerCanDelete: boolean;
-        };
-        GetContentRevisionsResponseDTO: {
-            /** @description Newest first, ending with the original; empty for a body never edited. */
-            revisions: components["schemas"]["ContentRevisionDTO"][];
-        };
         MarkdownIssueTemplateDTO: {
             /** @enum {string} */
             kind: "markdown";
@@ -8035,6 +8030,31 @@ export interface components {
             defaultTemplate: components["schemas"]["PullRequestTemplateDTO"] | null;
             /** @description The Markdown files of the first `PULL_REQUEST_TEMPLATE/` directory found in the same places, sorted by name. */
             templates: components["schemas"]["PullRequestTemplateDTO"][];
+        };
+        /** @enum {string} */
+        HistoryTarget: "issue" | "issue_comment" | "review" | "review_comment";
+        ContentRevisionDTO: {
+            /** @description What deletes this version; null for the current text, which cannot be deleted. */
+            id: string | null;
+            /** @description The whole text as this version left it; null once deleted. */
+            body: string | null;
+            /** @description Who wrote this version. */
+            editorUsername: string | null;
+            /** @description Display name; for an app’s bot, the app’s name. */
+            editorName: string | null;
+            /** Format: date-time */
+            editedAt: string;
+            /** Format: date-time */
+            deletedAt: string | null;
+            deletedByUsername: string | null;
+            /** @description Display name. */
+            deletedByName: string | null;
+            /** @description True for whoever wrote this version and for admins. */
+            viewerCanDelete: boolean;
+        };
+        GetContentRevisionsResponseDTO: {
+            /** @description Newest first, ending with the original; empty for a body never edited. */
+            revisions: components["schemas"]["ContentRevisionDTO"][];
         };
         GitHubImportStatusDTO: {
             /** @description Whether this instance can import from GitHub at all. */
@@ -16473,6 +16493,49 @@ export interface operations {
             };
         };
     };
+    SuggestionsController_suggestAssignees: {
+        parameters: {
+            query?: {
+                /** @description What has been typed so far. Empty suggests the people or issues most likely meant. */
+                q?: string;
+                /** @description The issue or pull request being assigned, whose author and commenters may be assigned too. */
+                number?: number;
+            };
+            header?: never;
+            path: {
+                username: string;
+                repo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestedUsersResponseDTO"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDTO"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDTO"];
+                };
+            };
+        };
+    };
     SuggestionsController_suggestIssues: {
         parameters: {
             query?: {
@@ -16494,77 +16557,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuggestedIssuesResponseDTO"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseDTO"];
-                };
-            };
-        };
-    };
-    ContentEditsController_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                username: string;
-                repo: string;
-                targetType: components["schemas"]["HistoryTarget"];
-                targetId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GetContentRevisionsResponseDTO"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseDTO"];
-                };
-            };
-        };
-    };
-    ContentEditsController_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                username: string;
-                repo: string;
-                revisionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": Record<string, never>;
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseDTO"];
                 };
             };
             404: {
@@ -16658,6 +16650,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GetPullRequestTemplatesResponseDTO"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDTO"];
+                };
+            };
+        };
+    };
+    ContentEditsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: string;
+                repo: string;
+                targetType: components["schemas"]["HistoryTarget"];
+                targetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GetContentRevisionsResponseDTO"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDTO"];
+                };
+            };
+        };
+    };
+    ContentEditsController_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: string;
+                repo: string;
+                revisionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDTO"];
                 };
             };
             404: {

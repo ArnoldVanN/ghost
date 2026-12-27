@@ -1,9 +1,11 @@
 import type { ApolloServerPlugin } from '@apollo/server';
+import { tooCostly, tooManyFields } from './query-cost.js';
 import {
   GraphQLError,
   OverlappingFieldsCanBeMergedRule,
   specifiedRules,
   validate,
+  valueFromASTUntyped,
   type ValidationContext,
   type ValidationRule,
 } from 'graphql';
@@ -35,20 +37,38 @@ export const githubValidationRules = specifiedRules.map((rule) =>
     : rule,
 );
 
-/** Validates with githubValidationRules in Apollo's place; Apollo's own validation must be off (`dangerouslyDisableValidation`). Answers the first error with 400, as Apollo's validation does. */
+const refuse = (message: string, nodes?: GraphQLError['nodes']) => {
+  throw new GraphQLError(message, {
+    nodes,
+    extensions: {
+      code: 'GRAPHQL_VALIDATION_FAILED',
+      http: { status: 400 },
+    },
+  });
+};
+
+/** Validates with githubValidationRules in Apollo's place, and refuses what would cost too much to answer; Apollo's own validation must be off (`dangerouslyDisableValidation`). Answers the first error with 400, as Apollo's validation does. */
 export const githubValidationPlugin: ApolloServerPlugin = {
   async requestDidStart() {
     return {
-      async didResolveOperation({ schema, document }) {
+      async didResolveOperation({ schema, document, operation, request }) {
+        const tooLong = tooManyFields(document);
+        if (tooLong) refuse(tooLong);
         const [error] = validate(schema, document, githubValidationRules);
-        if (error)
-          throw new GraphQLError(error.message, {
-            nodes: error.nodes,
-            extensions: {
-              code: 'GRAPHQL_VALIDATION_FAILED',
-              http: { status: 400 },
-            },
-          });
+        if (error) refuse(error.message, error.nodes);
+        // After validating, which refuses fragments that spread themselves.
+        const costly = tooCostly(document, operation!.selectionSet, {
+          ...Object.fromEntries(
+            (operation!.variableDefinitions ?? []).flatMap(
+              ({ variable, defaultValue }) =>
+                defaultValue
+                  ? [[variable.name.value, valueFromASTUntyped(defaultValue)]]
+                  : [],
+            ),
+          ),
+          ...request.variables,
+        });
+        if (costly) refuse(costly);
       },
     };
   },

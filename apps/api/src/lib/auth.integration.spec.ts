@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { runWithEndpointContext } from '@better-auth/core/context';
 import { createDatabase, type Database, type Pool, schema } from '@ghost/db';
-import { eq, inArray } from 'drizzle-orm';
+import { count, eq, inArray } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -336,6 +336,36 @@ describe.skipIf(!CONNECTION)('createAuth minting access tokens', () => {
 
   it('mints a key from a recent sign-in', async () => {
     expect((await mint()).status).toBe(200);
+  });
+
+  it('stops at a hundred tokens, not counting those apps were given', async () => {
+    const row = (id: string, metadata: string | null) => ({
+      id,
+      referenceId: userId,
+      key: `hash-${id}`,
+      metadata,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const [{ made }] = await db
+      .select({ made: count() })
+      .from(schema.apikey)
+      .where(eq(schema.apikey.referenceId, userId));
+    await db
+      .insert(schema.apikey)
+      .values([
+        row('spec-app-key', JSON.stringify({ oauthClientId: GH })),
+        ...Array.from({ length: 99 - made }, (_, i) =>
+          row(`spec-key-${i}`, null),
+        ),
+      ]);
+    expect((await mint()).status).toBe(200);
+    const refused = await mint();
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({
+      code: 'TOO_MANY_ACCESS_TOKENS',
+    });
+    await db.delete(schema.apikey).where(eq(schema.apikey.referenceId, userId));
   });
 
   it('asks a session older than 15 minutes to sign in again', async () => {

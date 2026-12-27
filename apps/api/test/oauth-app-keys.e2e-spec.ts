@@ -14,6 +14,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { DATABASE } from '../src/database/database.module.js';
 import type { Auth } from '../src/lib/auth.js';
+import { SshKeysService } from '../src/resources/ssh-keys/ssh-keys.service.js';
+import { SshSigningKeysService } from '../src/resources/ssh-signing-keys/ssh-signing-keys.service.js';
 import { hasBackends, signUp, startApp } from './harness.js';
 
 type Account = Awaited<ReturnType<typeof signUp>> & { username: string };
@@ -237,5 +239,48 @@ describe.skipIf(!hasBackends)('SSH keys OAuth apps add', () => {
     const left = await titles(user);
     expect(left.authentication).not.toContain(clientId);
     expect(left.signing).not.toContain(clientId);
+  });
+
+  it('are refused once the app’s token is gone, even while it is going', async () => {
+    const clientId = await createApp();
+    const { id } = await auth().createApiKey({
+      body: {
+        userId: user.userId,
+        permissions: { scopes: ['write:public_key'] },
+        metadata: { oauthClientId: clientId },
+      },
+    });
+    const add = (service: 'authentication' | 'signing') =>
+      service === 'authentication'
+        ? app
+            .get(SshKeysService, { strict: false })
+            .add(user.userId, keyPair().line, clientId, {
+              clientId,
+              scopes: [],
+            })
+        : app
+            .get(SshSigningKeysService, { strict: false })
+            .add(user.userId, keyPair().line, clientId, clientId);
+
+    const adding: Promise<unknown>[] = [];
+    await db.transaction(async (tx) => {
+      await tx.delete(schema.apikey).where(eq(schema.apikey.id, id));
+      adding.push(
+        ...(['authentication', 'signing'] as const).map((service) =>
+          add(service).then(
+            () => 'added',
+            () => 'refused',
+          ),
+        ),
+      );
+      const early = await Promise.race([
+        ...adding,
+        new Promise((resolve) => setTimeout(resolve, 300, 'waiting')),
+      ]);
+      expect(early).toBe('waiting');
+    });
+    expect(await Promise.all(adding)).toEqual(['refused', 'refused']);
+    const left = await titles(user);
+    expect([...left.authentication, ...left.signing]).not.toContain(clientId);
   });
 });

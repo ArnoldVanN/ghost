@@ -169,4 +169,18 @@ describe.skipIf(!hasBackends)('pull request hints on push', () => {
       `gh pr create --repo 127.0.0.1/${owner}/${repo} --base main --head ${contributor}:topic`,
     );
   });
+
+  it('does not name a parent the pusher can no longer read', async () => {
+    await api()
+      .patch(`/api/repositories/${owner}/${repo}`)
+      .set('cookie', upstream.cookie)
+      .send({ visibility: 'private' })
+      .expect(200);
+    branch('later');
+
+    const remote = await push(contributor, forker.key, fork, 'later');
+
+    expect(remote).not.toContain(owner);
+    expect(remote).not.toContain('pull request');
+  });
 });

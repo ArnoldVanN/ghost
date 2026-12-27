@@ -11,6 +11,14 @@ export class InvalidReceivePackRequestError extends DomainError {
   }
 }
 
+export class GitRequestTooLargeError extends DomainError {
+  status: number = HttpStatus.PAYLOAD_TOO_LARGE;
+
+  constructor(maxBytes: number) {
+    super(`The request is larger than ${maxBytes} bytes once decompressed`);
+  }
+}
+
 /** A push git would refuse, caught before the log commits it: once committed, every node replaying the repository would stop at it. */
 export class PushRejectedError extends DomainError {
   status: number = HttpStatus.UNPROCESSABLE_ENTITY;

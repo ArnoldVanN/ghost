@@ -1,3 +1,4 @@
+import type { ThreadTemplatesService } from '../../services/thread-templates/thread-templates.service.js';
 import { ConfigService } from '@nestjs/config';
 import path from 'node:path';
 import { createDatabase, type Database, type Pool, schema } from '@ghost/db';
@@ -130,6 +131,7 @@ describe.skipIf(!CONNECTION)('notifications', () => {
       noRanges,
       noPullRefs,
       { close: async () => {} } as unknown as MergedPullReferencesService,
+      {} as ThreadTemplatesService,
     );
     sendThreadEmail = vi.fn();
     notifier = new NotifierService(db, access, {

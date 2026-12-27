@@ -105,6 +105,7 @@ export function AssigneeEditor({
       <PeoplePicker
         username={username}
         repo={repo}
+        issue={number}
         value={draft}
         known={assignees}
         onChange={setDraft}

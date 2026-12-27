@@ -347,6 +347,7 @@ describe('GitService', () => {
       repositoryId: 'repo_ghost',
       repoDirectory: '/repos/ghost.git',
       transitions: [expect.objectContaining({ ref: 'refs/heads/topic' })],
+      pushedBy: null,
     });
   });
 

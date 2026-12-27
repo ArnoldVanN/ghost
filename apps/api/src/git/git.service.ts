@@ -202,6 +202,7 @@ export class GitService {
           repositoryId,
           repoDirectory,
           transitions,
+          pushedBy,
         });
     const result = this.packProcess.streamReceivePack({
       repoDirectory,

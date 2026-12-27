@@ -37,7 +37,7 @@ export function CreateIssueForm({
   repo,
   labels,
   viewer,
-  canAssign,
+  canTriage,
   template,
   initial,
 }: {
@@ -45,8 +45,8 @@ export function CreateIssueForm({
   repo: string;
   labels: IssueLabel[];
   viewer: string;
-  /** Whether the viewer may assign people; the API drops assignees from anyone else. */
-  canAssign: boolean;
+  /** Whether the viewer may assign and label. From anyone else the API keeps only what the template names. */
+  canTriage: boolean;
   template: IssueTemplate | null;
   /** The title, body, labels and assignees the page starts with, and a form's starting answers. */
   initial: {
@@ -185,7 +185,7 @@ export function CreateIssueForm({
         </FieldGroup>
 
         <aside className="flex flex-col gap-6">
-          {canAssign && (
+          {canTriage && (
             <Field>
               <FieldLabel htmlFor="issue-assignees">Assignees</FieldLabel>
               <PeoplePicker
@@ -200,41 +200,43 @@ export function CreateIssueForm({
             </Field>
           )}
 
-          <Field>
-            <FieldLabel>Labels</FieldLabel>
-            {labels.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                No labels in this repository yet.
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {labels.map((label) => {
-                  const active = selected.includes(label.name);
-                  return (
-                    <button
-                      key={label.id}
-                      type="button"
-                      onClick={() => toggleLabel(label.name)}
-                      aria-pressed={active}
-                      title={label.description ?? undefined}
-                      className={cn(
-                        "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
-                        active
-                          ? "border-primary bg-muted"
-                          : "hover:bg-muted/50",
-                      )}
-                    >
-                      <span
-                        className="size-2.5 rounded-full"
-                        style={{ backgroundColor: `#${label.color}` }}
-                      />
-                      {label.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </Field>
+          {canTriage && (
+            <Field>
+              <FieldLabel>Labels</FieldLabel>
+              {labels.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No labels in this repository yet.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {labels.map((label) => {
+                    const active = selected.includes(label.name);
+                    return (
+                      <button
+                        key={label.id}
+                        type="button"
+                        onClick={() => toggleLabel(label.name)}
+                        aria-pressed={active}
+                        title={label.description ?? undefined}
+                        className={cn(
+                          "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                          active
+                            ? "border-primary bg-muted"
+                            : "hover:bg-muted/50",
+                        )}
+                      >
+                        <span
+                          className="size-2.5 rounded-full"
+                          style={{ backgroundColor: `#${label.color}` }}
+                        />
+                        {label.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </Field>
+          )}
         </aside>
       </div>
 

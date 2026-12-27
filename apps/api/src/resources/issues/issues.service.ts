@@ -70,6 +70,7 @@ import { RepositoryAccessService } from '../../services/git/repository-access/re
 import { MergedPullReferencesService } from '../../services/issues/merged-pull-references.service.js';
 import { IssueReferencesService } from '../../services/issues/issue-references.service.js';
 import { PullRequestRangesService } from '../../services/pull-requests/pull-request-ranges.service.js';
+import { ThreadTemplatesService } from '../../services/thread-templates/thread-templates.service.js';
 import { UsersService } from '../../services/users/users.service.js';
 import type { CreateIssueRequestDTO } from './dto/create-issue.dto.js';
 import type { AssigneeDTO, GetIssuesQueryDTO } from './dto/issue.dto.js';
@@ -165,6 +166,7 @@ export class IssuesService {
     private readonly ranges: PullRequestRangesService,
     private readonly pullRefs: PullRefsService,
     private readonly mergedReferences: MergedPullReferencesService,
+    private readonly templates: ThreadTemplatesService,
   ) {}
 
   async createIssue({
@@ -184,14 +186,30 @@ export class IssuesService {
       requesterId,
     });
 
-    const labels = await this.resolveLabels(
+    const triage = atLeast(repository.viewerRole, 'triage');
+    const wanted = {
+      labels: dedupe(body.labels ?? []),
+      assignees: dedupe(body.assignees ?? []),
+    };
+    // From someone who cannot triage, only what one of the repository's templates puts on an issue stays; the rest is dropped rather than refused, as on GitHub.
+    const templates =
+      triage || wanted.labels.length + wanted.assignees.length === 0
+        ? []
+        : (await this.templates.issueTemplatesOf(repository)).templates;
+    const allowed = (key: keyof typeof wanted) => {
+      if (triage) return wanted[key];
+      const offered = new Set(
+        templates.flatMap((template) =>
+          template[key].map((name) => name.toLowerCase()),
+        ),
+      );
+      return wanted[key].filter((name) => offered.has(name.toLowerCase()));
+    };
+    const labels = await this.resolveLabels(repository.id, allowed('labels'));
+    const assignees = await this.resolveAssignees(
       repository.id,
-      dedupe(body.labels ?? []),
+      allowed('assignees'),
     );
-    // Dropped rather than refused, as on GitHub: a template or a link may name them for an author who cannot assign.
-    const assignees = atLeast(repository.viewerRole, 'triage')
-      ? await this.resolveAssignees(repository.id, dedupe(body.assignees ?? []))
-      : [];
 
     const created = await this.open(
       {
@@ -1243,7 +1261,10 @@ export class IssuesService {
         numericId: schema.issueEvent.numericId,
         createdAt: isoTimestamp(schema.issueEvent.createdAt),
         issueNumber: schema.issue.number,
-        sourceRepositoryId: eventSource.repositoryId,
+        // A closing commit names no issue; the reference that made it close this one knows where it was pushed. With that repository deleted the reference is gone, and '' reads as one nobody can.
+        sourceRepositoryId: sql<
+          string | null
+        >`case when ${schema.issueEvent.type} = 'closed' and ${schema.issueEvent.sourceIssueId} is null and ${schema.issueEvent.commitSha} is not null then coalesce((select ${schema.issueReference.sourceRepositoryId} from ${schema.issueReference} where ${schema.issueReference.sourceType} = 'commit' and ${schema.issueReference.sourceId} = ${schema.issueEvent.commitSha} and ${schema.issueReference.targetIssueId} = ${schema.issueEvent.issueId}), '') else ${eventSource.repositoryId} end`,
         event: {
           id: schema.issueEvent.id,
           issueId: schema.issueEvent.issueId,
@@ -1308,7 +1329,7 @@ export class IssuesService {
       .$dynamic();
   }
 
-  /** Marks whether the requester can read each event's source, as a pull request in another repository may be private; the timeline row keeps its own shape. */
+  /** Leaves out what closed an issue when the requester cannot read where it is: a pull request or a commit in another repository, maybe a private one. `sourceReadable` tells that apart from nothing having closed it; the timeline row keeps its own shape. */
   private async withReadableSources<
     Row extends {
       kind: 'event';
@@ -1340,17 +1361,26 @@ export class IssuesService {
       ).filter((id): id is string => id !== null),
     ]);
     return rows.map(
-      ({ kind, id, numericId, createdAt, sourceRepositoryId, event }) => ({
-        kind,
-        id,
-        numericId,
-        createdAt,
-        event: {
-          ...(event as Row['event']),
-          sourceReadable:
-            sourceRepositoryId === null || readable.has(sourceRepositoryId),
-        },
-      }),
+      ({ kind, id, numericId, createdAt, sourceRepositoryId, event }) => {
+        const sourceReadable =
+          sourceRepositoryId === null || readable.has(sourceRepositoryId);
+        return {
+          kind,
+          id,
+          numericId,
+          createdAt,
+          event: {
+            ...(event as Row['event']),
+            ...(!sourceReadable && {
+              sourceIssueId: null,
+              sourceRepository: null,
+              sourceNumber: null,
+              commitSha: null,
+            }),
+            sourceReadable,
+          },
+        };
+      },
     );
   }
 
@@ -1542,10 +1572,7 @@ export class IssuesService {
   async setIssueLabels(
     params: IssueRef & { requesterId: string; names: string[] },
   ) {
-    const { issue, base } = await this.load(params);
-    if (issue.authorId !== params.requesterId) {
-      await this.access.authorize({ ...params, operation: 'triage' });
-    }
+    const { issue, base } = await this.load({ ...params, operation: 'triage' });
 
     const names = dedupe(
       params.names.map((name) => name.trim()).filter(Boolean),

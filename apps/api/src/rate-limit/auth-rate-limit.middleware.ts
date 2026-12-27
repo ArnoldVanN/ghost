@@ -37,7 +37,10 @@ const SIGN_UP_PATHS = new Set([
   '/change-email',
 ]);
 
-/** Counts sign-in, sign-up and reset per client address ahead of Better Auth's handler, and failed sign-ins against a tighter budget. */
+/** Reads that write: they store a code, a state or a session on the way. The rest, `/get-session` above all, are asked on every page and cost a lookup. */
+const WRITING_READS = /^\/(?:oauth2|callback|device|verify-email)(?:\/|$)/;
+
+/** Counts sign-in, sign-up and reset per client address ahead of Better Auth's handler, failed sign-ins against a tighter budget, and every other request that writes against a wider one. */
 @Injectable()
 export class AuthRateLimitMiddleware implements NestMiddleware {
   private readonly logger = new Logger(AuthRateLimitMiddleware.name);
@@ -53,7 +56,14 @@ export class AuthRateLimitMiddleware implements NestMiddleware {
   async use(req: Request, res: Response, next: () => void) {
     const path = req.path.slice(AUTH_BASE_PATH.length);
     const signIn = SIGN_IN_PATHS.has(path);
-    if (!signIn && !SIGN_UP_PATHS.has(path)) return next();
+    const signUp = SIGN_UP_PATHS.has(path);
+    if (
+      !signIn &&
+      !signUp &&
+      ['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+      !WRITING_READS.test(path)
+    )
+      return next();
     const ip = clientIp(req);
     try {
       const decisions = signIn
@@ -62,7 +72,11 @@ export class AuthRateLimitMiddleware implements NestMiddleware {
       if (decisions[0]?.allowed !== false)
         decisions.push(
           await this.limiter.consume(
-            signIn ? this.budgets.signIn : this.budgets.signUp,
+            signIn
+              ? this.budgets.signIn
+              : signUp
+                ? this.budgets.signUp
+                : this.budgets.authRequest,
             ip,
           ),
         );

@@ -27,6 +27,7 @@ describe.skipIf(!hasBackends)(
     beforeAll(async () => {
       vi.stubEnv('RAILWAY_SERVICE_ID', 'svc');
       ({ app } = await startApp({
+        RATE_LIMIT_PER_MINUTE: '5',
         RATE_LIMIT_SIGN_IN_PER_MINUTE: '4',
         RATE_LIMIT_FAILED_SIGN_IN_PER_MINUTE: '2',
         RATE_LIMIT_SIGN_UP_PER_MINUTE: '2',
@@ -130,6 +131,49 @@ describe.skipIf(!hasBackends)(
         await signIn(blocked, email, 'wrong').expect(401);
       await signIn(blocked, email).expect(429);
       await signIn(address(), email).expect(200);
+    });
+
+    it('counts an IPv6 /64 as one client', async () => {
+      const email = await account();
+      await signIn('2001:db8:0:1::1', email, 'wrong').expect(401);
+      await signIn('2001:db8:0:1::2', email, 'wrong').expect(401);
+      await signIn('2001:db8:0:1::3', email).expect(429);
+      await signIn('2001:db8:0:2::1', email).expect(200);
+    });
+
+    it('limits failed sign-ins per account across addresses, by any of its names', async () => {
+      const email = await account();
+      const username = email.split('@')[0]!;
+      const byName = (secret: string) =>
+        request(app.getHttpServer())
+          .post('/api/auth/sign-in/username')
+          .set('x-real-ip', address())
+          .send({ username, password: secret });
+      for (let i = 0; i < 19; i++)
+        await signIn(address(), email, 'wrong').expect(401);
+      await byName('wrong').expect(401);
+      const refused = await signIn(address(), email).expect(429);
+      expect(refused.body.code).toBe('TOO_MANY_FAILED_SIGN_INS');
+      await byName(password).expect(429);
+      await signIn(address(), await account()).expect(200);
+    });
+
+    it('counts what else writes, and what only reads not', async () => {
+      const ip = address();
+      const send = (method: 'get' | 'post', path: string) =>
+        request(app.getHttpServer())
+          [method](`/api/auth${path}`)
+          .set('x-real-ip', ip);
+      const first = await send('post', '/sign-out').send({});
+      expect(first.headers['x-ratelimit-resource']).toBe('auth');
+      expect(first.headers['x-ratelimit-limit']).toBe('5');
+      expect((await send('get', '/device')).headers['x-ratelimit-used']).toBe(
+        '2',
+      );
+      const read = await send('get', '/list-sessions');
+      expect(read.headers['x-ratelimit-limit']).toBeUndefined();
+      for (let i = 0; i < 3; i++) await send('post', '/sign-out').send({});
+      await send('post', '/sign-out').send({}).expect(429);
     });
 
     it('leaves get-session uncounted', async () => {

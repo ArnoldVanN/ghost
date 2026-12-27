@@ -93,7 +93,7 @@ export default async function NewIssuePage({
           repo={repo}
           labels={labels.data?.labels ?? []}
           viewer={viewer}
-          canAssign={atLeast(role, "triage")}
+          canTriage={atLeast(role, "triage")}
           template={template}
           initial={{
             ...mergePrefill(
