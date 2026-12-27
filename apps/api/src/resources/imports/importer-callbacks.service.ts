@@ -6,6 +6,7 @@ import type {
   FinishImportRequestDTO,
   ImportCommentsRequestDTO,
   ImportIssuesRequestDTO,
+  ImportPinsRequestDTO,
   ImportReleasesRequestDTO,
 } from './dto/importer-callback.dto.js';
 
@@ -40,6 +41,11 @@ export class ImporterCallbacksService {
   ) {
     const repositoryId = await this.dispatcher.renewLease(importId, attempt);
     await this.writer.writeComments(repositoryId, comments);
+  }
+
+  async pins(importId: string, { attempt, numbers }: ImportPinsRequestDTO) {
+    const repositoryId = await this.dispatcher.renewLease(importId, attempt);
+    await this.writer.writePins(repositoryId, numbers);
   }
 
   finish(importId: string, body: FinishImportRequestDTO) {

@@ -36,7 +36,7 @@ Two design choices worth knowing:
 
 `PUT …/issues/:number/pin` pins an issue or a pull request, and moves a pinned one when given a `position`; `DELETE` unpins. Each repository keeps up to three of each, counted apart, so <Source path="apps/api/src/resources/issues/issue-pins.service.ts" symbol="IssuePinsService" /> locks the repository's row while it counts. A pin is a row of its own: pinning leaves the issue's `updatedAt` alone, and closing leaves the pin.
 
-Ghost Sync copies the pins of issues both ways, and never those of pull requests, which GitHub cannot pin.
+Ghost Sync copies the pins of issues both ways, and never those of pull requests, which GitHub cannot pin. An import from GitHub brings the pinned issues along.
 
 ## Permissions
 

@@ -211,6 +211,39 @@ export class ImportWriterService {
     });
   }
 
+  /** Pins exactly these issues, in this order. Numbers that were not imported, or that are pull requests, which GitHub cannot pin, are passed over. */
+  async writePins(repositoryId: string, numbers: number[]) {
+    await this.db.transaction(async (tx) => {
+      const issues = await tx
+        .select({ id: schema.issue.id, number: schema.issue.number })
+        .from(schema.issue)
+        .where(
+          and(
+            eq(schema.issue.repositoryId, repositoryId),
+            eq(schema.issue.isPullRequest, false),
+            inArray(schema.issue.number, numbers),
+          ),
+        );
+      const idOf = new Map(issues.map(({ id, number }) => [number, id]));
+      await tx
+        .delete(schema.issuePin)
+        .where(
+          inArray(
+            schema.issuePin.issueId,
+            tx
+              .select({ id: schema.issue.id })
+              .from(schema.issue)
+              .where(eq(schema.issue.repositoryId, repositoryId)),
+          ),
+        );
+      const pins = numbers.flatMap((number, position) => {
+        const issueId = idOf.get(number);
+        return issueId ? [{ issueId, position }] : [];
+      });
+      if (pins.length) await tx.insert(schema.issuePin).values(pins);
+    });
+  }
+
   private async upsertLabels(
     tx: Executor,
     repositoryId: string,

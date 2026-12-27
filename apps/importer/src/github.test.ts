@@ -132,6 +132,28 @@ describe("GitHubClient", () => {
     expect(expired?.message).toContain("expired");
   });
 
+  test("graphql posts the query, and throws what GitHub refused", async () => {
+    const sent: [string, RequestInit][] = [];
+    const answers = [
+      { data: { ok: true } },
+      { data: null, errors: [{ message: "No such field" }] },
+    ];
+    const impl = (async (url: URL, init: RequestInit) => {
+      sent.push([url.toString(), init]);
+      return Response.json(answers.shift());
+    }) as unknown as typeof fetch;
+    const client = new GitHubClient("t", never, impl);
+    expect(await client.graphql<unknown>("{ ok }", { a: 1 })).toEqual({
+      ok: true,
+    });
+    expect(sent[0]?.[0]).toBe("https://api.github.com/graphql");
+    expect(sent[0]?.[1]).toMatchObject({
+      method: "POST",
+      body: '{"query":"{ ok }","variables":{"a":1}}',
+    });
+    await expect(client.graphql("{ no }", {})).rejects.toThrow("No such field");
+  });
+
   test("a missing repository is permanent, a server error is not", async () => {
     const missing = await new GitHubClient(
       "t",

@@ -640,6 +640,33 @@ describe.skipIf(!CONNECTION)('GitHub imports', () => {
       expect((await read()).comments).toEqual([]);
     });
 
+    it('pins the issues given, in order, in place of an earlier attempt’s, and never a pull request', async () => {
+      await writer.writeIssues(repositoryId, [
+        issue,
+        { ...issue, number: 4 },
+        { ...issue, number: 5, pullRequest },
+      ]);
+      const pinned = async () =>
+        (
+          await db
+            .select({ number: schema.issue.number })
+            .from(schema.issuePin)
+            .innerJoin(
+              schema.issue,
+              eq(schema.issue.id, schema.issuePin.issueId),
+            )
+            .where(eq(schema.issue.repositoryId, repositoryId))
+            .orderBy(schema.issuePin.position)
+        ).map(({ number }) => number);
+
+      await writer.writePins(repositoryId, [4, 99, 3]);
+      expect(await pinned()).toEqual([4, 3]);
+      await writer.writePins(repositoryId, [3, 5]);
+      expect(await pinned()).toEqual([3]);
+      await writer.writePins(repositoryId, []);
+      expect(await pinned()).toEqual([]);
+    });
+
     it('writes nothing for an empty batch', async () => {
       await writer.writeIssues(repositoryId, []);
       expect(

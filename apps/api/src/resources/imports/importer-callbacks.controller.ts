@@ -15,6 +15,7 @@ import {
   ImportAttemptDTO,
   ImportCommentsRequestDTO,
   ImportIssuesRequestDTO,
+  ImportPinsRequestDTO,
   ImportReleasesRequestDTO,
 } from './dto/importer-callback.dto.js';
 import { ImporterCallbacksService } from './importer-callbacks.service.js';
@@ -64,6 +65,15 @@ export class ImporterCallbacksController {
     @Body() body: ImportCommentsRequestDTO,
   ) {
     return this.callbacks.comments(importId, body);
+  }
+
+  @Post('pins')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  pins(
+    @Param('importId') importId: string,
+    @Body() body: ImportPinsRequestDTO,
+  ) {
+    return this.callbacks.pins(importId, body);
   }
 
   @Post('finish')

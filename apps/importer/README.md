@@ -6,7 +6,7 @@ The API drives it. A user starts an import, the API creates the repository and a
 
 1. fetches `refs/heads/*`, `refs/tags/*` and `refs/pull/*/head` from GitHub into a scratch bare repository,
 2. pushes them to Ghost over HTTP with the API key, through the same path as any user's push,
-3. reads releases, pull requests, issues and comments from the GitHub REST API and sends them to the API in batches,
+3. reads releases, pull requests, issues and comments from the GitHub REST API, and which issues are pinned from its GraphQL API, and sends them to the API in batches,
 4. reports the outcome.
 
 Every callback to the API renews the attempt's lease, and a heartbeat runs every 30 seconds. If the importer stops calling back, or refuses a job because it is busy, the API retries the import with backoff, up to six attempts. Each attempt carries a token; once the API moves on to a new attempt it answers the old one with 409, and the importer stops.

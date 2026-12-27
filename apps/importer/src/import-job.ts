@@ -170,6 +170,15 @@ async function importAll(
     },
   );
 
+  await ghost.pins(
+    await pinnedNumbers(github, job.source).catch((error: unknown) => {
+      if (signal.aborted) throw error;
+      // Everything else is here by now, and three pins are not worth losing it over.
+      log(`pins skipped: ${String(error)}`);
+      return [];
+    }),
+  );
+
   // Sent after every issue, since writing an issue clears the comments a previous attempt left on it.
   await drain(
     log,
@@ -245,6 +254,21 @@ export async function* commentPages(
     if (reached === since) return;
     since = reached;
   }
+}
+
+/** The repository's pinned issues, in the order GitHub shows them. Only its GraphQL API tells. */
+export async function pinnedNumbers(
+  github: Pick<GitHubClient, "graphql">,
+  source: string,
+) {
+  const [owner, name] = source.split("/");
+  const { repository } = await github.graphql<{
+    repository: { pinnedIssues: { nodes: { issue: { number: number } }[] } };
+  }>(
+    "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { pinnedIssues(first: 3) { nodes { issue { number } } } } }",
+    { owner, name },
+  );
+  return repository.pinnedIssues.nodes.map(({ issue }) => issue.number);
 }
 
 export function slimPull(pull: GitHubPull): GitHubPull {

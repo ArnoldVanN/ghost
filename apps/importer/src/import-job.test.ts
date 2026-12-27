@@ -17,6 +17,7 @@ import {
   commentPages,
   issueFrom,
   type Job,
+  pinnedNumbers,
   releaseFrom,
   runImport,
 } from "./import-job.ts";
@@ -136,6 +137,24 @@ test("commentPages reads past GitHub's page cap in windows", async () => {
     "/repos/o/r/issues/comments?sort=updated&direction=asc",
   );
   expect(paths.at(-1)).toContain("since=2024-01-01T00:05:00Z");
+});
+
+test("pinnedNumbers keeps GitHub's order", async () => {
+  const asked: unknown[] = [];
+  const github = {
+    graphql: async <T>(_query: string, variables: Record<string, unknown>) => {
+      asked.push(variables);
+      return {
+        repository: {
+          pinnedIssues: {
+            nodes: [{ issue: { number: 12 } }, { issue: { number: 3 } }],
+          },
+        },
+      } as T;
+    },
+  };
+  expect(await pinnedNumbers(github, "octo/repo")).toEqual([12, 3]);
+  expect(asked).toEqual([{ owner: "octo", name: "repo" }]);
 });
 
 test("releaseFrom turns empty names and bodies into null", () => {
