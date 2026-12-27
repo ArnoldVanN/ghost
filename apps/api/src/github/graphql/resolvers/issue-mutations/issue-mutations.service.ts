@@ -228,9 +228,11 @@ export class IssueMutationsService {
       repository,
     );
     await this.write(mutation, signedIn.userId, loaders, () => run(ref));
+    const subject = await this.subject(repository, ref, signedIn);
     return {
       clientMutationId: input.clientMutationId,
-      issue: await this.subject(repository, ref, signedIn),
+      // The field is an Issue, which a pull request is not: its merged state and missing isPinned would fail the answer after the write.
+      issue: subject.kind === 'Issue' ? subject : null,
     };
   }
 

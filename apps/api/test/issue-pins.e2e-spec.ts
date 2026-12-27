@@ -376,6 +376,28 @@ describe.skipIf(!hasBackends)('pinned issues and pull requests', () => {
       });
     });
 
+    it('resolves a pinned issue by its own id while it is pinned', async () => {
+      const id = await nodeId(issues[0]!);
+      await mutate('pinIssue', id);
+      const pin = (await read()).pinnedIssues.nodes[0].id as string;
+      const node = () =>
+        graphql(
+          'query($id: ID!) { node(id: $id) { __typename id ... on PinnedIssue { issue { number } } } }',
+          { id: pin },
+        );
+      expect(await node()).toEqual({
+        data: {
+          node: {
+            __typename: 'PinnedIssue',
+            id: pin,
+            issue: { number: issues[0] },
+          },
+        },
+      });
+      await mutate('unpinIssue', id);
+      expect((await node()).errors[0].type).toBe('NOT_FOUND');
+    });
+
     it('refuses someone who cannot write', async () => {
       const id = await nodeId(issues[0]!);
       const refused = await mutate('pinIssue', id, outsider);
@@ -388,10 +410,20 @@ describe.skipIf(!hasBackends)('pinned issues and pull requests', () => {
       const number = pulls[0]!;
       await unpin(number).expect(200);
       const id = await nodeId(number);
-      expect(await mutate('pinIssue', id)).toEqual({
-        data: { pinIssue: { issue: { id } } },
+      const change = (name: 'pin' | 'unpin') =>
+        graphql(
+          `mutation($id: ID!) { ${name}Issue(input: { issueId: $id }) { issue { id isPinned state } } }`,
+          { id },
+        );
+      expect(await change('pin')).toEqual({
+        data: { pinIssue: { issue: null } },
       });
       expect(await numbers(true)).toContain(number);
+      expect(await change('unpin')).toEqual({
+        data: { unpinIssue: { issue: null } },
+      });
+      expect(await numbers(true)).not.toContain(number);
+      await change('pin');
       const { pinnedIssues } = (
         await graphql(
           `{ repository(owner: "${owner.username}", name: "pulls") { pinnedIssues(first: 3) { nodes { issue { number } } } } }`,
