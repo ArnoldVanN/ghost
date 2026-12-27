@@ -1,4 +1,5 @@
 ---
+
 name: complain
 description: Use when a fix, feature, refactor or any other code change has just been finished and is about to be reported as done, or when the user asks to complain about, critique, or say what is wrong with the work.
 ---
@@ -13,15 +14,15 @@ The work is done. Now assess it critically: your own change first, then the code
 2. Reread the whole diff, then the callers and the tests of what you changed.
 3. Go through every row below and look for a real answer in the code.
 
-| Look at | Ask |
-| --- | --- |
-| Tests | Which branch, boundary or error path has no test? Which test would still pass if the change were broken? |
-| Edge cases | What happens with empty, duplicate, huge, late, repeated or concurrent input? |
-| Failure | What state is left behind if this stops halfway? |
-| Your shortcuts | What did you assume, hard-code, skip or leave unverified? |
-| Security | Who can reach this that should not? What input is trusted without a check? |
-| Speed | What gets slow with a thousand times the data? |
-| Nearby code | What was already fragile, duplicated, misleading or undocumented? |
+| Look at        | Ask                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| Tests          | Which branch, boundary or error path has no test? Which test would still pass if the change were broken? |
+| Edge cases     | What happens with empty, duplicate, huge, late, repeated or concurrent input?                            |
+| Failure        | What state is left behind if this stops halfway?                                                         |
+| Your shortcuts | What did you assume, hard-code, skip or leave unverified?                                                |
+| Security       | Who can reach this that should not? What input is trusted without a check?                               |
+| Speed          | What gets slow with a thousand times the data?                                                           |
+| Nearby code    | What was already fragile, duplicated, misleading or undocumented?                                        |
 
 ## The section
 
