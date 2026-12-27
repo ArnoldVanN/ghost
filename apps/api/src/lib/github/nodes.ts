@@ -217,7 +217,7 @@ export function toIssueNode(issue: IssueDTO, repository: RepositoryRefs) {
       state: closed ? IssueState.CLOSED : IssueState.OPEN,
       // ponytail: Ghost records no close reason; every close reads as COMPLETED until it does.
       stateReason: closed ? IssueStateReason.COMPLETED : null,
-      isPinned: false,
+      isPinned: issue.pinned,
     },
   );
 }

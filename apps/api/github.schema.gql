@@ -947,6 +947,7 @@ type Mutation {
   markFileAsViewed(input: MarkFileAsViewedInput!): MarkFileAsViewedPayload
   markPullRequestReadyForReview(input: MarkPullRequestReadyForReviewInput!): MarkPullRequestReadyForReviewPayload
   mergePullRequest(input: MergePullRequestInput!): MergePullRequestPayload
+  pinIssue(input: PinIssueInput!): PinIssuePayload
   removeAssigneesFromAssignable(input: RemoveAssigneesFromAssignableInput!): RemoveAssigneesFromAssignablePayload
   removeLabelsFromLabelable(input: RemoveLabelsFromLabelableInput!): RemoveLabelsFromLabelablePayload
   reopenIssue(input: ReopenIssueInput!): ReopenIssuePayload
@@ -954,6 +955,7 @@ type Mutation {
   requestReviews(input: RequestReviewsInput!): RequestReviewsPayload
   resolveReviewThread(input: ResolveReviewThreadInput!): ResolveReviewThreadPayload
   unmarkFileAsViewed(input: UnmarkFileAsViewedInput!): UnmarkFileAsViewedPayload
+  unpinIssue(input: UnpinIssueInput!): UnpinIssuePayload
   unresolveReviewThread(input: UnresolveReviewThreadInput!): UnresolveReviewThreadPayload
   updateIssue(input: UpdateIssueInput!): UpdateIssuePayload
   updatePullRequest(input: UpdatePullRequestInput!): UpdatePullRequestPayload
@@ -1004,8 +1006,31 @@ enum PatchStatus {
   RENAMED
 }
 
+input PinIssueInput {
+  clientMutationId: String
+  issueId: ID!
+}
+
+type PinIssuePayload {
+  clientMutationId: String
+  issue: Issue
+}
+
 type PinnedEvent implements Node {
+  actor: Actor
+  createdAt: DateTime!
   id: ID!
+}
+
+type PinnedIssue implements Node {
+  id: ID!
+  issue: Issue!
+}
+
+type PinnedIssueConnection {
+  nodes: [PinnedIssue]
+  pageInfo: PageInfo!
+  totalCount: Int!
 }
 
 type ProjectV2 {
@@ -1614,6 +1639,7 @@ type Repository implements Node & UniformResourceLocatable {
   object(expression: String, oid: GitObjectID): GitObject
   owner: RepositoryOwner!
   parent: Repository
+  pinnedIssues(after: String, first: Int, last: Int): PinnedIssueConnection
   pullRequest(number: Int!): PullRequest
   pullRequestTemplates: [PullRequestTemplate!]
   pullRequests(after: String, baseRefName: String, first: Int, headRefName: String, labels: [String!], last: Int, orderBy: IssueOrder, states: [PullRequestState!]): PullRequestConnection!
@@ -1972,7 +1998,19 @@ type UnmarkedAsDuplicateEvent implements Node {
   id: ID!
 }
 
+input UnpinIssueInput {
+  clientMutationId: String
+  issueId: ID!
+}
+
+type UnpinIssuePayload {
+  clientMutationId: String
+  issue: Issue
+}
+
 type UnpinnedEvent implements Node {
+  actor: Actor
+  createdAt: DateTime!
   id: ID!
 }
 

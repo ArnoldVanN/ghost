@@ -257,6 +257,10 @@ export function messageOf(body: WebhookBody | WebhookPing): WebhookMessage {
         `removed the label ${body.label?.name} from ${about}`,
         GREY,
       );
+    case 'issue.pinned':
+      return onThread(`pinned ${about}`, GREY);
+    case 'issue.unpinned':
+      return onThread(`unpinned ${about}`, GREY);
     case 'issue.commented':
       return onThread(
         `commented on ${about}`,

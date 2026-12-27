@@ -30,6 +30,9 @@ const PREFIXES = {
   Bot: 'BOT',
   App: 'APP',
   Tag: 'TAG',
+  PinnedIssue: 'PINI',
+  PinnedEvent: 'PINE',
+  UnpinnedEvent: 'UPINE',
   // timeline events, with GitHub's prefixes
   ClosedEvent: 'CE',
   ReopenedEvent: 'REE',

@@ -92,6 +92,12 @@ export class ClosedEventNode extends TimelineEvent {
 @ObjectType('ReopenedEvent', { implements: () => [Node] })
 export class ReopenedEventNode extends TimelineEvent {}
 
+@ObjectType('PinnedEvent', { implements: () => [Node] })
+export class PinnedEventNode extends TimelineEvent {}
+
+@ObjectType('UnpinnedEvent', { implements: () => [Node] })
+export class UnpinnedEventNode extends TimelineEvent {}
+
 @ObjectType('RenamedTitleEvent', { implements: () => [Node] })
 export class RenamedTitleEventNode extends TimelineEvent {
   @Field()
@@ -303,6 +309,8 @@ const PRODUCED: Record<string, object> = {
   UnlabeledEvent: UnlabeledEventNode,
   AssignedEvent: AssignedEventNode,
   UnassignedEvent: UnassignedEventNode,
+  PinnedEvent: PinnedEventNode,
+  UnpinnedEvent: UnpinnedEventNode,
   MergedEvent: MergedEventNode,
   ReadyForReviewEvent: ReadyForReviewEventNode,
   ConvertToDraftEvent: ConvertToDraftEventNode,

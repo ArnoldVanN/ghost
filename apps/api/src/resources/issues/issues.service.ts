@@ -1763,61 +1763,64 @@ export class IssuesService {
       username: schema.user.username,
       name: schema.user.name,
     };
-    const [authors, closers, labelRows, assigneeRows, viaRows, editRows] =
-      await Promise.all([
-        this.db
-          .select(people)
-          .from(schema.user)
-          .where(inArray(schema.user.id, authorIds)),
-        closerIds.length > 0
-          ? this.db
-              .select(people)
-              .from(schema.user)
-              .where(inArray(schema.user.id, closerIds))
-          : [],
-        this.db
-          .select({ issueId: schema.issueLabel.issueId, ...labelColumns })
-          .from(schema.issueLabel)
-          .innerJoin(
-            schema.label,
-            eq(schema.label.id, schema.issueLabel.labelId),
-          )
-          .where(inArray(schema.issueLabel.issueId, ids)),
-        this.db
-          .select({
-            issueId: schema.issueAssignee.issueId,
-            username: schema.user.username,
-            name: schema.user.name,
-          })
-          .from(schema.issueAssignee)
-          .innerJoin(
-            schema.user,
-            eq(schema.user.id, schema.issueAssignee.userId),
-          )
-          .where(inArray(schema.issueAssignee.issueId, ids)),
-        this.db
-          .select({
-            issueId: schema.issue.id,
-            viaApp: viaAppOf(schema.issue.viaAppId),
-          })
-          .from(schema.issue)
-          .where(
-            and(
-              inArray(schema.issue.id, ids),
-              isNotNull(schema.issue.viaAppId),
-            ),
-          ),
-        this.db
-          .select({
-            issueId: schema.issue.id,
-            lastEdit: lastBodyEditOf('issue', schema.issue.id),
-          })
-          .from(schema.issue)
-          .where(inArray(schema.issue.id, ids)),
-      ]);
+    const [
+      authors,
+      closers,
+      labelRows,
+      assigneeRows,
+      viaRows,
+      editRows,
+      pinRows,
+    ] = await Promise.all([
+      this.db
+        .select(people)
+        .from(schema.user)
+        .where(inArray(schema.user.id, authorIds)),
+      closerIds.length > 0
+        ? this.db
+            .select(people)
+            .from(schema.user)
+            .where(inArray(schema.user.id, closerIds))
+        : [],
+      this.db
+        .select({ issueId: schema.issueLabel.issueId, ...labelColumns })
+        .from(schema.issueLabel)
+        .innerJoin(schema.label, eq(schema.label.id, schema.issueLabel.labelId))
+        .where(inArray(schema.issueLabel.issueId, ids)),
+      this.db
+        .select({
+          issueId: schema.issueAssignee.issueId,
+          username: schema.user.username,
+          name: schema.user.name,
+        })
+        .from(schema.issueAssignee)
+        .innerJoin(schema.user, eq(schema.user.id, schema.issueAssignee.userId))
+        .where(inArray(schema.issueAssignee.issueId, ids)),
+      this.db
+        .select({
+          issueId: schema.issue.id,
+          viaApp: viaAppOf(schema.issue.viaAppId),
+        })
+        .from(schema.issue)
+        .where(
+          and(inArray(schema.issue.id, ids), isNotNull(schema.issue.viaAppId)),
+        ),
+      this.db
+        .select({
+          issueId: schema.issue.id,
+          lastEdit: lastBodyEditOf('issue', schema.issue.id),
+        })
+        .from(schema.issue)
+        .where(inArray(schema.issue.id, ids)),
+      this.db
+        .select({ issueId: schema.issuePin.issueId })
+        .from(schema.issuePin)
+        .where(inArray(schema.issuePin.issueId, ids)),
+    ]);
     const lastEditByIssue = new Map(
       editRows.map(({ issueId, lastEdit }) => [issueId, lastEdit]),
     );
+    const pinned = new Set(pinRows.map(({ issueId }) => issueId));
     const viaAppByIssue = new Map(
       viaRows.map(({ issueId, viaApp }) => [issueId, viaApp]),
     );
@@ -1845,6 +1848,7 @@ export class IssuesService {
       body: issueRow.body,
       state: issueRow.state,
       isPullRequest: issueRow.isPullRequest,
+      pinned: pinned.has(issueRow.id),
       authorUsername: authorById.get(issueRow.authorId)?.username ?? '',
       authorName: authorById.get(issueRow.authorId)?.name ?? null,
       viaApp: viaAppByIssue.get(issueRow.id) ?? null,

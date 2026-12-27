@@ -37,6 +37,7 @@ import { oauthAppBlocked } from '../../../../lib/organizations/oauth-app-access.
 import { teamSlug } from '../../../../lib/organizations/team-slug.js';
 import type { AuthorizedRepository } from '../../../../lib/repositories/access/repository-access.js';
 import { ownerNameOf } from '../../../../lib/repositories/access/repository-access.js';
+import { IssuePinsService } from '../../../../resources/issues/issue-pins.service.js';
 import { IssuesService } from '../../../../resources/issues/issues.service.js';
 import { RepositoryAccessService } from '../../../../services/git/repository-access/repository-access.service.js';
 import type { GithubViewer } from '../../../auth/github-request.js';
@@ -59,6 +60,7 @@ import {
   type RuleEnforcement,
 } from '../../enums.js';
 import { IssueFilters, IssueOrder, LabelOrder } from '../../inputs.js';
+import { type IssueNode, PinnedIssueNode } from '../../types/issue.type.js';
 import { AppNode } from '../../types/app.type.js';
 import { TeamNode } from '../../types/placeholders.type.js';
 import { PullRequestNode } from '../../types/pull-request.type.js';
@@ -77,6 +79,7 @@ export class RepositoryNodesService {
     private readonly config: ConfigService,
     private readonly issuesService: IssuesService,
     private readonly issueNodes: IssueNodesService,
+    private readonly pins: IssuePinsService,
     private readonly verdicts: RulesetVerdictsService,
     private readonly materializer: RepositoryMaterializerService,
   ) {}
@@ -171,6 +174,33 @@ export class RepositoryNodesService {
       )
       .where(eq(schema.repository.id, repositoryId));
     return toRepositoryNode(row, owner!.login, githubOrigins(this.config));
+  }
+
+  /** Pinned issues only, as on GitHub, which cannot pin a pull request. */
+  async pinnedIssues(
+    repository: RepositoryNode,
+    viewer: GithubViewer | null,
+    page: { first?: number; last?: number; after?: string },
+  ) {
+    const { pinned } = await this.pins.list({
+      username: repository.ownerLogin,
+      repo: repository.slug,
+      requesterId: viewer?.userId,
+    });
+    const issues = await Promise.all(
+      pinned.map(({ number }) =>
+        this.issueNodes.fromRepository(repository, number, viewer),
+      ),
+    );
+    return sliceConnection(
+      issues.map((issue) =>
+        Object.assign(new PinnedIssueNode(), {
+          id: encodeNodeId('PinnedIssue', issue.ghostId),
+          issue: issue as IssueNode,
+        }),
+      ),
+      page,
+    );
   }
 
   async labels(

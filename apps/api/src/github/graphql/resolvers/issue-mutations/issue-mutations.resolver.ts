@@ -57,6 +57,24 @@ export class IssueMutationsResolver {
     return this.mutations.deleteIssue(input, viewer, context.loaders);
   }
 
+  @Mutation(() => M.PinIssuePayload, { nullable: true })
+  pinIssue(
+    @Args('input') input: M.PinIssueInput,
+    @Viewer() viewer: GithubViewer | null,
+    @Context() context: GraphqlContext,
+  ) {
+    return this.mutations.pinIssue(input, viewer, context.loaders);
+  }
+
+  @Mutation(() => M.UnpinIssuePayload, { nullable: true })
+  unpinIssue(
+    @Args('input') input: M.UnpinIssueInput,
+    @Viewer() viewer: GithubViewer | null,
+    @Context() context: GraphqlContext,
+  ) {
+    return this.mutations.unpinIssue(input, viewer, context.loaders);
+  }
+
   @Mutation(() => M.AddCommentPayload, { nullable: true })
   addComment(
     @Args('input') input: M.AddCommentInput,

@@ -227,6 +227,27 @@ export class CreateIssuePayload extends IssuePayload {}
 @ObjectType('UpdateIssuePayload')
 export class UpdateIssuePayload extends IssuePayload {}
 
+/** Ghost pins pull requests too, whose id goes in the same field: `gh issue pin` sends whichever the number names. */
+@InputType('PinIssueInput')
+export class PinIssueInput {
+  @Allow()
+  @Field(() => ID)
+  issueId: string;
+
+  @Allow()
+  @Field(() => String, { nullable: true })
+  clientMutationId?: string | null;
+}
+
+@InputType('UnpinIssueInput')
+export class UnpinIssueInput extends PinIssueInput {}
+
+@ObjectType('PinIssuePayload')
+export class PinIssuePayload extends IssuePayload {}
+
+@ObjectType('UnpinIssuePayload')
+export class UnpinIssuePayload extends IssuePayload {}
+
 @ObjectType('CloseIssuePayload')
 export class CloseIssuePayload extends IssuePayload {}
 

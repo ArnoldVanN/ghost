@@ -73,6 +73,10 @@ export class IssueDTO {
   @IsBoolean()
   isPullRequest: boolean;
 
+  @ApiProperty({ description: 'Kept above the repository’s list.' })
+  @IsBoolean()
+  pinned: boolean;
+
   @ApiProperty()
   @IsString()
   authorUsername: string;

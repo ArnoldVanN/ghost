@@ -301,6 +301,31 @@ describe.skipIf(!CONNECTION)('webhooks', () => {
       expect(await eventsFor(both.id)).toEqual(['pull_request.opened', 'ping']);
     });
 
+    it('sends a pin as issue.pinned for both, telling them apart by the key the thread is under', async () => {
+      const endpoint = await webhooks.create(repositoryOwner, {
+        url: 'https://93.184.216.34/pins',
+        events: ['issue.pinned'],
+      });
+      for (const [suffix, { id }] of [
+        ['pull', pull],
+        ['issue', issue],
+      ] as const)
+        await fanout.handle({
+          ...opened(`pin_${suffix}`),
+          type: 'issue.pinned',
+          payload: { issueId: id },
+        });
+
+      const bodies = (await jobsFor(endpoint.id))
+        .map(bodyOf)
+        .filter((body) => body.event === 'issue.pinned');
+      expect(bodies).toHaveLength(2);
+      const pinned = bodies.find((body) => body.pullRequest)!;
+      expect(pinned.pullRequest).toMatchObject({ number: 900 });
+      expect(pinned.issue).toBeUndefined();
+      expect(bodies.find((body) => body.issue)!.pullRequest).toBeUndefined();
+    });
+
     it('still sends issue.opened for an issue', async () => {
       const issues = await webhooks.create(repositoryOwner, {
         url: 'https://93.184.216.34/issues-still',

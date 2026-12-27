@@ -48,6 +48,8 @@ export const issueEventType = pgEnum("issue_event_type", [
   // a push deleted the pull request's base branch, which closes it or, for a stack's base, retargets it automatically
   "base_ref_deleted",
   "automatic_base_change_succeeded",
+  "pinned",
+  "unpinned",
 ]);
 
 export const issueReferenceSource = pgEnum("issue_reference_source", [
@@ -203,6 +205,14 @@ export const issueAssignee = pgTable(
   },
   (t) => [primaryKey({ columns: [t.issueId, t.userId] })],
 );
+
+/** An issue or pull request kept above its repository's list, lowest `position` first; issues and pull requests are ordered, and limited in number, apart. Its own table, so pinning does not count as an update of the issue. */
+export const issuePin = pgTable("issue_pin", {
+  issueId: text()
+    .primaryKey()
+    .references(() => issue.id, { onDelete: "cascade" }),
+  position: integer().notNull(),
+});
 
 /** Audit timeline for an issue — what GitHub renders between comments. Only the columns relevant to `type` are set; a `closed` event carries `sourceIssueId` or `commitSha` when a pull request or commit closed it. A `committed` event keeps its commit's subject and author, since a later force push can leave the commit unreachable; `head_force_pushed` goes from `beforeSha` to `commitSha`. */
 export const issueEvent = pgTable(

@@ -360,6 +360,8 @@ const TYPES: Record<string, new () => object> = {
   UnlabeledEvent: Timeline.UnlabeledEventNode,
   AssignedEvent: Timeline.AssignedEventNode,
   UnassignedEvent: Timeline.UnassignedEventNode,
+  PinnedEvent: Timeline.PinnedEventNode,
+  UnpinnedEvent: Timeline.UnpinnedEventNode,
   MergedEvent: Timeline.MergedEventNode,
   ReadyForReviewEvent: Timeline.ReadyForReviewEventNode,
   ConvertToDraftEvent: Timeline.ConvertToDraftEventNode,

@@ -19,6 +19,15 @@ export class AssigneeNotEligibleError extends DomainError {
   }
 }
 
+export class PinLimitReachedError extends DomainError {
+  status: number = HttpStatus.UNPROCESSABLE_ENTITY;
+
+  constructor(limit: number, isPullRequest: boolean) {
+    const what = isPullRequest ? 'pull requests' : 'issues';
+    super(`A repository can pin up to ${limit} ${what}; unpin one first`);
+  }
+}
+
 export class IssueEventNotFoundError extends DomainError {
   status: number = HttpStatus.NOT_FOUND;
 
