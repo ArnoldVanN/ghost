@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PinButton } from "@/components/issues/pin-button";
 import { UserLink } from "@/components/users/user-link";
 import { DiffsProvider } from "@/components/diffs/diffs-provider";
 import { CommentBox } from "@/components/issues/comments";
@@ -43,8 +44,8 @@ export default async function PullRequestPage({
   ]);
 
   const path = { username, repo, number: Number(number) };
-  const [pull, timeline, requested, requirements, outdated] = await Promise.all(
-    [
+  const [pull, timeline, requested, requirements, outdated, pinned] =
+    await Promise.all([
       client.GET("/api/repositories/{username}/{repo}/pulls/{number}", {
         params: { path },
       }),
@@ -69,8 +70,12 @@ export default async function PullRequestPage({
         "/api/repositories/{username}/{repo}/pulls/{number}/outdated-threads",
         { params: { path } },
       ),
-    ],
-  );
+      atLeast(role, "write")
+        ? client.GET("/api/repositories/{username}/{repo}/issues/pinned", {
+            params: { path: { username, repo }, query: { pullRequests: true } },
+          })
+        : null,
+    ]);
 
   notFoundIfHidden(pull.response);
   if (!pull.data) throw new Error(`Failed to load pull request #${number}`);
@@ -200,6 +205,17 @@ export default async function PullRequestPage({
           teams={requested.data?.teams ?? []}
           canEdit={pull.data.state === "open" && atLeast(role, "triage")}
         />
+        {pinned?.data && (
+          <PinButton
+            username={username}
+            repo={repo}
+            number={Number(number)}
+            noun="pull request"
+            pinned={pinned.data.pinned.some(
+              (thread) => thread.number === Number(number),
+            )}
+          />
+        )}
       </aside>
     </div>
   );

@@ -1,4 +1,5 @@
 import { Eye, GitPullRequest } from "lucide-react";
+import { atLeast } from "@ghost/permissions";
 import Link from "next/link";
 
 import { UserLink } from "@/components/users/user-link";
@@ -9,7 +10,12 @@ import {
 } from "@/components/pull-requests/common";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { createServerClient, notFoundIfHidden } from "@/lib/api/server";
+import {
+  createServerClient,
+  getViewerRole,
+  notFoundIfHidden,
+} from "@/lib/api/server";
+import { PinnedThreads } from "@/components/issues/pinned-threads";
 import { cn } from "@/lib/utils";
 import { CursorPagination } from "@/components/cursor-pagination";
 import { StackBadge } from "@/components/pull-requests/stack-badge";
@@ -33,17 +39,26 @@ export default async function PullRequestsPage({
   const filter = pullRequestFilters.find((value) => value === state) ?? "open";
 
   const client = await createServerClient();
-  const pulls = await client.GET("/api/repositories/{username}/{repo}/pulls", {
-    params: {
-      path: { username, repo },
-      query: {
-        state: filter,
-        limit: PAGE_SIZE,
-        cursor: pageCursor,
-        reviewRequested: reviewer,
+  const [pulls, pinned, role] = await Promise.all([
+    client.GET("/api/repositories/{username}/{repo}/pulls", {
+      params: {
+        path: { username, repo },
+        query: {
+          state: filter,
+          limit: PAGE_SIZE,
+          cursor: pageCursor,
+          reviewRequested: reviewer,
+        },
       },
-    },
-  });
+    }),
+    // Pins head the list as it opens, not a filtered one or a later page.
+    filter === "open" && !reviewer && !pageCursor
+      ? client.GET("/api/repositories/{username}/{repo}/issues/pinned", {
+          params: { path: { username, repo }, query: { pullRequests: true } },
+        })
+      : null,
+    getViewerRole(username, repo),
+  ]);
 
   notFoundIfHidden(pulls.response);
   if (!pulls.data) {
@@ -103,6 +118,14 @@ export default async function PullRequestsPage({
           </Link>
         </Button>
       </div>
+
+      <PinnedThreads
+        username={username}
+        repo={repo}
+        pinned={pinned?.data?.pinned ?? []}
+        isPullRequest
+        canPin={atLeast(role, "write")}
+      />
 
       <div className="overflow-hidden rounded-lg border">
         {pulls.data.pullRequests.length === 0 ? (

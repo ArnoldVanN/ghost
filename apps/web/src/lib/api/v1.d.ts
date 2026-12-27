@@ -2178,6 +2178,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/repositories/{username}/{repo}/issues/pinned": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List pinned issues, or pinned pull requests
+         * @description Up to 3 of each, in pinned order.
+         */
+        get: operations["IssuesController_getPinned"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repositories/{username}/{repo}/issues/{number}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pin an issue or pull request, or move a pinned one
+         * @description Needs write access. A repository pins up to 3 issues and 3 pull requests.
+         */
+        put: operations["IssuesController_pin"];
+        post?: never;
+        /** Unpin an issue or pull request */
+        delete: operations["IssuesController_unpin"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/repositories/{username}/{repo}/issues/{number}": {
         parameters: {
             query?: never;
@@ -6663,7 +6704,7 @@ export interface components {
             contexts: string[];
         };
         /** @enum {string} */
-        WebhookEvent: "push" | "issue.opened" | "issue.edited" | "issue.closed" | "issue.reopened" | "issue.deleted" | "issue.assigned" | "issue.unassigned" | "issue.labeled" | "issue.unlabeled" | "issue.commented" | "issue.comment_edited" | "issue.comment_deleted" | "pull_request.opened" | "pull_request.edited" | "pull_request.closed" | "pull_request.reopened" | "pull_request.ready_for_review" | "pull_request.converted_to_draft" | "pull_request.synchronized" | "pull_request.reviewed" | "pull_request.review_dismissed" | "pull_request.review_commented" | "pull_request.review_edited" | "pull_request.review_comment_edited" | "pull_request.review_requested" | "pull_request.review_request_removed" | "pull_request_review_thread.resolved" | "pull_request_review_thread.unresolved" | "pull_request.merged" | "pull_request.stacked" | "commit_status.created" | "check_run.created" | "check_run.completed" | "check_suite.completed" | "label.created" | "label.edited" | "label.deleted" | "release.created" | "release.published" | "release.edited" | "release.deleted" | "star.created" | "star.deleted" | "watch.started" | "fork.created" | "repository.edited" | "repository.transferred" | "member.added" | "member.removed";
+        WebhookEvent: "push" | "issue.opened" | "issue.edited" | "issue.closed" | "issue.reopened" | "issue.deleted" | "issue.assigned" | "issue.unassigned" | "issue.labeled" | "issue.unlabeled" | "issue.pinned" | "issue.unpinned" | "issue.commented" | "issue.comment_edited" | "issue.comment_deleted" | "pull_request.opened" | "pull_request.edited" | "pull_request.closed" | "pull_request.reopened" | "pull_request.ready_for_review" | "pull_request.converted_to_draft" | "pull_request.synchronized" | "pull_request.reviewed" | "pull_request.review_dismissed" | "pull_request.review_commented" | "pull_request.review_edited" | "pull_request.review_comment_edited" | "pull_request.review_requested" | "pull_request.review_request_removed" | "pull_request_review_thread.resolved" | "pull_request_review_thread.unresolved" | "pull_request.merged" | "pull_request.stacked" | "commit_status.created" | "check_run.created" | "check_run.completed" | "check_suite.completed" | "label.created" | "label.edited" | "label.deleted" | "release.created" | "release.published" | "release.edited" | "release.deleted" | "star.created" | "star.deleted" | "watch.started" | "fork.created" | "repository.edited" | "repository.transferred" | "member.added" | "member.removed";
         WebhookDTO: {
             id: string;
             url: string;
@@ -7534,6 +7575,8 @@ export interface components {
             state: components["schemas"]["IssueState"];
             /** @description True when this number belongs to a pull request; its page lives under `/pulls`. */
             isPullRequest: boolean;
+            /** @description Kept above the repository’s list. */
+            pinned: boolean;
             authorUsername: string;
             /** @description Display name; for an app’s bot, the app’s name. */
             authorName: string | null;
@@ -7571,6 +7614,24 @@ export interface components {
             nextCursor: string | null;
             hasMore: boolean;
         };
+        PinnedIssueDTO: {
+            number: number;
+            title: string;
+            /** @description Only a pull request can be `merged`. */
+            state: components["schemas"]["PullRequestState"];
+            authorUsername: string;
+            authorName: string | null;
+            commentCount: number;
+            createdAt: string;
+        };
+        GetPinnedIssuesResponseDTO: {
+            /** @description In pinned order. */
+            pinned: components["schemas"]["PinnedIssueDTO"][];
+        };
+        PinIssueRequestDTO: {
+            /** @description Where among the pins to put it, first being 0. Left out, a new pin goes last and an existing one stays where it is. */
+            position?: number;
+        };
         IssueDetailDTO: {
             id: string;
             repositoryId: string;
@@ -7581,6 +7642,8 @@ export interface components {
             state: components["schemas"]["IssueState"];
             /** @description True when this number belongs to a pull request; its page lives under `/pulls`. */
             isPullRequest: boolean;
+            /** @description Kept above the repository’s list. */
+            pinned: boolean;
             authorUsername: string;
             /** @description Display name; for an app’s bot, the app’s name. */
             authorName: string | null;
@@ -7657,7 +7720,7 @@ export interface components {
             updatedAt: string;
         };
         /** @enum {string} */
-        IssueEventType: "opened" | "closed" | "reopened" | "renamed" | "edited" | "labeled" | "unlabeled" | "assigned" | "unassigned" | "merged" | "ready_for_review" | "converted_to_draft" | "committed" | "head_force_pushed" | "head_ref_deleted" | "review_requested" | "review_request_removed" | "rules_bypassed" | "added_to_stack" | "removed_from_stack" | "base_ref_changed" | "base_ref_deleted" | "automatic_base_change_succeeded";
+        IssueEventType: "opened" | "closed" | "reopened" | "renamed" | "edited" | "labeled" | "unlabeled" | "assigned" | "unassigned" | "merged" | "ready_for_review" | "converted_to_draft" | "committed" | "head_force_pushed" | "head_ref_deleted" | "review_requested" | "review_request_removed" | "rules_bypassed" | "added_to_stack" | "removed_from_stack" | "base_ref_changed" | "base_ref_deleted" | "automatic_base_change_succeeded" | "pinned" | "unpinned";
         IssueEventDetailsDTO: {
             violations?: components["schemas"]["RuleViolationDTO"][];
             /** @description The stack a stack event is about, by its number. */
@@ -15892,6 +15955,129 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssueDTO"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDTO"];
+                };
+            };
+        };
+    };
+    IssuesController_getPinned: {
+        parameters: {
+            query?: {
+                /** @description Lists pinned pull requests rather than issues. */
+                pullRequests?: boolean;
+            };
+            header?: never;
+            path: {
+                username: string;
+                repo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GetPinnedIssuesResponseDTO"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDTO"];
+                };
+            };
+        };
+    };
+    IssuesController_pin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: string;
+                repo: string;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinIssueRequestDTO"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDTO"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDTO"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDTO"];
+                };
+            };
+        };
+    };
+    IssuesController_unpin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: string;
+                repo: string;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDTO"];
                 };
             };
             404: {

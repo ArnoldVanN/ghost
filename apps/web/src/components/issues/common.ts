@@ -105,6 +105,10 @@ export function eventDescription(
       return `added the “${event.labelName ?? "unknown"}” label`;
     case "unlabeled":
       return `removed the “${event.labelName ?? "unknown"}” label`;
+    case "pinned":
+      return `pinned this ${noun}`;
+    case "unpinned":
+      return `unpinned this ${noun}`;
     case "assigned":
       return `assigned ${event.assigneeName ?? event.assigneeUsername ?? "someone"}`;
     case "unassigned":
