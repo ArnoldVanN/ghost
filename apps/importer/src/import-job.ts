@@ -170,14 +170,7 @@ async function importAll(
     },
   );
 
-  await ghost.pins(
-    await pinnedNumbers(github, job.source).catch((error: unknown) => {
-      if (signal.aborted) throw error;
-      // Everything else is here by now, and three pins are not worth losing it over.
-      log(`pins skipped: ${String(error)}`);
-      return [];
-    }),
-  );
+  await importPins(github, ghost, job.source, signal, log);
 
   // Sent after every issue, since writing an issue clears the comments a previous attempt left on it.
   await drain(
@@ -256,19 +249,30 @@ export async function* commentPages(
   }
 }
 
-/** The repository's pinned issues, in the order GitHub shows them. Only its GraphQL API tells. */
-export async function pinnedNumbers(
+/** Pins the source's pinned issues, in the order GitHub shows them, which only its GraphQL API tells. Everything else is here by now, so when it does not tell, the import goes on, and what an earlier attempt pinned stays. */
+export async function importPins(
   github: Pick<GitHubClient, "graphql">,
+  ghost: Pick<GhostCallbacks, "pins">,
   source: string,
+  signal: AbortSignal,
+  log: (message: string) => void,
 ) {
   const [owner, name] = source.split("/");
-  const { repository } = await github.graphql<{
-    repository: { pinnedIssues: { nodes: { issue: { number: number } }[] } };
-  }>(
-    "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { pinnedIssues(first: 3) { nodes { issue { number } } } } }",
-    { owner, name },
-  );
-  return repository.pinnedIssues.nodes.map(({ issue }) => issue.number);
+  let numbers: number[];
+  try {
+    const { repository } = await github.graphql<{
+      repository: { pinnedIssues: { nodes: { issue: { number: number } }[] } };
+    }>(
+      "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { pinnedIssues(first: 3) { nodes { issue { number } } } } }",
+      { owner, name },
+    );
+    numbers = repository.pinnedIssues.nodes.map(({ issue }) => issue.number);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    log(`pins skipped: ${String(error)}`);
+    return;
+  }
+  await ghost.pins(numbers);
 }
 
 export function slimPull(pull: GitHubPull): GitHubPull {

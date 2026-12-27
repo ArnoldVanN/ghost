@@ -211,9 +211,14 @@ export class ImportWriterService {
     });
   }
 
-  /** Pins exactly these issues, in this order. Numbers that were not imported, or that are pull requests, which GitHub cannot pin, are passed over. */
+  /** Pins exactly these issues, in this order. Numbers that were not imported, or that are pull requests, which GitHub cannot pin, are passed over, and pins of pull requests stay. Holds the repository's row, as IssuePinsService does, so a pin made meanwhile counts these. */
   async writePins(repositoryId: string, numbers: number[]) {
     await this.db.transaction(async (tx) => {
+      await tx
+        .select({ id: schema.repository.id })
+        .from(schema.repository)
+        .where(eq(schema.repository.id, repositoryId))
+        .for('no key update');
       const issues = await tx
         .select({ id: schema.issue.id, number: schema.issue.number })
         .from(schema.issue)
@@ -225,17 +230,20 @@ export class ImportWriterService {
           ),
         );
       const idOf = new Map(issues.map(({ id, number }) => [number, id]));
-      await tx
-        .delete(schema.issuePin)
-        .where(
-          inArray(
-            schema.issuePin.issueId,
-            tx
-              .select({ id: schema.issue.id })
-              .from(schema.issue)
-              .where(eq(schema.issue.repositoryId, repositoryId)),
-          ),
-        );
+      await tx.delete(schema.issuePin).where(
+        inArray(
+          schema.issuePin.issueId,
+          tx
+            .select({ id: schema.issue.id })
+            .from(schema.issue)
+            .where(
+              and(
+                eq(schema.issue.repositoryId, repositoryId),
+                eq(schema.issue.isPullRequest, false),
+              ),
+            ),
+        ),
+      );
       const pins = numbers.flatMap((number, position) => {
         const issueId = idOf.get(number);
         return issueId ? [{ issueId, position }] : [];
