@@ -129,6 +129,27 @@ describe("syncPin", () => {
     expect(mutations(w.ctx.github)).toBe(1);
   });
 
+  for (const refusal of [
+    new RestError(403, { message: "Resource not accessible by integration" }),
+    new RestError(200, [
+      { type: "FORBIDDEN", message: "Resource not accessible by integration" },
+    ]),
+  ])
+    test(`tries again once a missing permission is granted (${refusal.status})`, async () => {
+      const w = await world({ ghost: [1], github: [] });
+      const pin = w.ctx.github.routes["GRAPHQL pinIssue"]!;
+      w.ctx.github.routes["GRAPHQL pinIssue"] = () => {
+        throw refusal;
+      };
+      await syncPin(w.ctx, "ghost", 1);
+      expect(w.log()).toEqual([["github", "Could not pin GitHub issue #11"]]);
+      expect(await w.agreedOn(1)).toEqual({ title: "kept" });
+
+      w.ctx.github.routes["GRAPHQL pinIssue"] = pin;
+      await reconcilePins(w.ctx);
+      expect([...w.github]).toEqual([11]);
+    });
+
   test("skips an issue that is gone, and lets a rate limit through", async () => {
     const w = await world({ ghost: [], github: [] });
     await w.ctx.store.saveLink({
@@ -163,6 +184,24 @@ describe("reconcilePins", () => {
     w.ghost.add(4);
     await reconcilePins(w.ctx);
     expect([...w.github].sort()).toEqual([11, 13, 14]);
+  });
+
+  test("notes an unpin made on both sides, so a later pin is not undone", async () => {
+    const w = await world(
+      { ghost: [], github: [] },
+      {
+        1: { pinned: true },
+        2: { pinned: { differ: { ghost: true, github: false } } },
+      },
+    );
+    await reconcilePins(w.ctx);
+    expect(await w.agreedOn(1)).toEqual({ pinned: false });
+    expect(await w.agreedOn(2)).toEqual({ pinned: false });
+
+    w.ghost.add(1);
+    await reconcilePins(w.ctx);
+    expect([...w.ghost]).toEqual([1]);
+    expect([...w.github]).toEqual([11]);
   });
 
   test("frees places before filling them", async () => {

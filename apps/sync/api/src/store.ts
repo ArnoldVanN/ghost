@@ -56,6 +56,8 @@ export type Store = {
     side: Side,
     id: string,
   ): Promise<void>;
+  /** The issues last agreed to be pinned, on both sides or on one. */
+  listPinnedLinks(syncId: string): Promise<Link[]>;
   /** How many items of each kind are paired; kinds with none are left out. */
   countLinks(syncId: string): Promise<Partial<Record<LinkKind, number>>>;
   getRef(syncId: string, name: string): Promise<RefRow | null>;
@@ -169,6 +171,17 @@ export function createStore(db: PostgresJsDatabase<typeof schema>): Store {
     async deleteLink(syncId, kind, side, id) {
       await db.delete(link).where(linkOf(syncId, kind, side, id));
     },
+    listPinnedLinks: (syncId) =>
+      db
+        .select()
+        .from(link)
+        .where(
+          and(
+            eq(link.syncId, syncId),
+            eq(link.kind, "issue"),
+            sql`coalesce(${link.synced}->'pinned', 'false') <> 'false'`,
+          ),
+        ),
     async countLinks(syncId) {
       const rows = await db
         .select({ kind: link.kind, count: count() })

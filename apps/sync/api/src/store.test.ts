@@ -104,6 +104,27 @@ function contract(make: () => Promise<Subject>) {
     expect(await store.countLinks(sync.id)).toEqual({ issue: 2, pull: 1 });
   });
 
+  test("listPinnedLinks finds the issues last agreed to be pinned on either side", async () => {
+    const pins = {
+      1: { pinned: true },
+      2: { pinned: { differ: { ghost: false, github: true } } },
+      3: { pinned: false },
+      4: { title: "Never pinned" },
+      5: null,
+    };
+    for (const [id, synced] of Object.entries(pins))
+      await store.saveLink({
+        syncId: sync.id,
+        kind: "issue",
+        ghostId: id,
+        ghostRestId: null,
+        githubId: id,
+        synced,
+      });
+    const links = await store.listPinnedLinks(sync.id);
+    expect(links.map(({ ghostId }) => ghostId).sort()).toEqual(["1", "2"]);
+  });
+
   test("deleteLink", async () => {
     await store.saveLink({
       syncId: sync.id,

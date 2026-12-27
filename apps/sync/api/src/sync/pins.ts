@@ -24,6 +24,11 @@ const numberOn = (link: Link, side: Side) =>
 const isRefusal = (error: unknown): error is RestError =>
   error instanceof RestError && [200, 403].includes(error.status);
 
+/** The app may not do this, which granting it the permission changes without either pin moving. */
+const isForbidden = ({ status, body }: RestError) =>
+  status === 403 ||
+  (Array.isArray(body) && body.some(({ type }) => type === "FORBIDDEN"));
+
 async function readPin(ctx: SyncContext, side: Side, number: number) {
   try {
     const { repository } = await ctx.rest[side].graphql<{
@@ -50,7 +55,7 @@ const agree = (
     },
   });
 
-/** Pins or unpins the counterpart of issue `number`, as it now is on `from`. A host that refuses, most often because its three places are taken, keeps what it has: the two are agreed to differ, so no later pass tries again until someone changes either. */
+/** Pins or unpins the counterpart of issue `number`, as it now is on `from`. A host that refuses, most often because its three places are taken, keeps what it has: the two are agreed to differ, so no later pass tries again until someone changes either. A missing permission settles nothing, so every reconcile tries again until it is granted. */
 export async function syncPin(ctx: SyncContext, from: Side, number: number) {
   const to = other(from);
   const find = () =>
@@ -83,6 +88,7 @@ export async function syncPin(ctx: SyncContext, from: Side, number: number) {
         `Could not ${source.isPinned ? "pin" : "unpin"} ${what}`,
         error,
       );
+      if (isForbidden(error)) return;
       const kept = { [from]: source.isPinned, [to]: target.isPinned };
       await agree(ctx, link, kept as Record<Side, boolean>);
       return;
@@ -99,7 +105,13 @@ export async function syncPin(ctx: SyncContext, from: Side, number: number) {
 
 /** Catches up on pins whose webhook was missed, for issues both sides have. The side that left what was last agreed is the one that changed; with nothing agreed yet, a pin wins over its absence. */
 export async function reconcilePins(ctx: SyncContext) {
-  const links = new Map<string, Link>();
+  // Those agreed to be pinned too: one unpinned on both sides since is in neither list.
+  const links = new Map(
+    (await ctx.store.listPinnedLinks(ctx.sync.id)).map((link) => [
+      link.ghostId,
+      link,
+    ]),
+  );
   const pinned = { ghost: new Set<number>(), github: new Set<number>() };
   for (const side of SIDES) {
     const { repository } = await ctx.rest[side].graphql<{
