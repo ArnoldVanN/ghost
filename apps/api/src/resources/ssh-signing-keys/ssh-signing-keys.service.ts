@@ -45,7 +45,12 @@ export class SshSigningKeysService {
     return key;
   }
 
-  async add(userId: string, line: string, title?: string) {
+  async add(
+    userId: string,
+    line: string,
+    title?: string,
+    oauthClientId?: string | null,
+  ) {
     const key = (() => {
       try {
         return readPublicKey(line);
@@ -64,6 +69,7 @@ export class SshSigningKeysService {
           key.type,
         fingerprint: key.fingerprint,
         publicKey: key.blob,
+        oauthClientId,
       })
       .onConflictDoNothing()
       .returning(columns);

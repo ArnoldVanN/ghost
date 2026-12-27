@@ -728,6 +728,33 @@ describe.skipIf(!hasBackends)('pull request rules', { timeout: 30_000 }, () => {
       expect(await unmet(number)).toEqual([]);
     });
 
+    it('last push approval: a push not recorded yet leaves nobody known to approve against', async () => {
+      const { base, head, number } = await pullRequest();
+      await requireOn(base, { require_last_push_approval: true });
+      const pushes = app.get(PullRequestPushesService);
+      const recorded = vi.spyOn(pushes, 'recordPush').mockResolvedValue();
+      try {
+        const pushed = commitOn(head, head);
+        await pushAs(second, `${head}:refs/heads/${head}`);
+        await vi.waitFor(() => expect(recorded).toHaveBeenCalledOnce());
+
+        // The row still names the author as the last pusher, whose pull request `second` may approve.
+        await approve(second, number);
+        expect(await unmet(number, second)).toEqual(['last_push']);
+        await merge(second, number).expect(422);
+
+        const [push] = recorded.mock.calls[0]!;
+        recorded.mockRestore();
+        await pushes.recordPush(push);
+        expect(await serverTip(`refs/heads/${head}`)).toBe(pushed);
+        expect(await unmet(number, second)).toEqual(['last_push']);
+        await approve(reviewer, number);
+        expect(await unmet(number, second)).toEqual([]);
+      } finally {
+        recorded.mockRestore();
+      }
+    });
+
     it('unresolved thread counts; resolving clears it', async () => {
       const { base, number } = await pullRequest({
         'work/threaded.txt': 'x\n',

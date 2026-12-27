@@ -1,5 +1,6 @@
 import { type Database, schema } from '@ghost/db';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   and,
   countDistinct,
@@ -19,6 +20,7 @@ import { resolveDefaultRef } from '../../../lib/git/tree/resolve-ref.js';
 import { excluded } from '../../../lib/db/sql.js';
 import { isAncestor } from '../../../lib/git/diff/diff.js';
 import { SingleFlight } from '../../../lib/single-flight.js';
+import { primaryEmailProven } from '../../../lib/users/email-verification.js';
 import { splitRecords } from '../../../lib/git/exec/split-records.js';
 
 /** Rows buffered before a flush. Keeps a full rebuild's memory bounded. */
@@ -55,7 +57,10 @@ export class RepositoryContributionService {
   private readonly logger = new Logger(RepositoryContributionService.name);
   private readonly inFlight = new SingleFlight<string | null>();
 
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly config: ConfigService,
+  ) {}
 
   /** Brings the index up to the default tip, returning that tip (null when nothing has been pushed yet). Concurrent callers share one walk. */
   async sync({
@@ -312,7 +317,12 @@ export class RepositoryContributionService {
       this.db
         .select({ id: schema.user.id, email: schema.user.email })
         .from(schema.user)
-        .where(inArray(sql`lower(${schema.user.email})`, distinct)),
+        .where(
+          and(
+            inArray(sql`lower(${schema.user.email})`, distinct),
+            primaryEmailProven(this.config),
+          ),
+        ),
       this.db
         .select({ id: schema.userEmail.userId, email: schema.userEmail.email })
         .from(schema.userEmail)
@@ -324,8 +334,9 @@ export class RepositoryContributionService {
         ),
     ]);
 
+    // Extras last, so they win: they are always verified, and a primary need not be.
     return new Map(
-      [...extras, ...primaries].map((row) => [row.email.toLowerCase(), row.id]),
+      [...primaries, ...extras].map((row) => [row.email.toLowerCase(), row.id]),
     );
   }
 
@@ -347,20 +358,21 @@ export class RepositoryContributionService {
   private async relink(repositoryId: string) {
     await this.db.execute(sql`
       UPDATE "repository_contribution" AS c
-      SET "author_id" = u."id"
-      FROM "user" AS u
-      WHERE c."repository_id" = ${repositoryId}
-        AND c."author_id" IS NULL
-        AND lower(u."email") = c."author_email"
-    `);
-    await this.db.execute(sql`
-      UPDATE "repository_contribution" AS c
       SET "author_id" = e."user_id"
       FROM "user_email" AS e
       WHERE c."repository_id" = ${repositoryId}
         AND c."author_id" IS NULL
         AND e."verified" = true
         AND e."email" = c."author_email"
+    `);
+    await this.db.execute(sql`
+      UPDATE "repository_contribution" AS c
+      SET "author_id" = "user"."id"
+      FROM "user"
+      WHERE c."repository_id" = ${repositoryId}
+        AND c."author_id" IS NULL
+        AND lower("user"."email") = c."author_email"
+        AND ${primaryEmailProven(this.config)}
     `);
   }
 

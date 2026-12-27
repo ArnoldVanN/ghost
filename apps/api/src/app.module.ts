@@ -15,11 +15,8 @@ import { GitModule } from './git/git.module.js';
 import { GithubModule } from './github/github.module.js';
 import { createAuth } from './lib/auth.js';
 import { githubOAuthConfig } from './lib/imports/importer.js';
-import {
-  emailVerificationEnabled,
-  MailModule,
-  mailConfigured,
-} from './mail/mail.module.js';
+import { MailModule, mailConfigured } from './mail/mail.module.js';
+import { emailVerificationEnabled } from './lib/users/email-verification.js';
 import { MailService } from './mail/mail.service.js';
 import { AttachmentsModule } from './resources/attachments/attachments.module.js';
 import { BranchesModule } from './resources/branches/branches.module.js';

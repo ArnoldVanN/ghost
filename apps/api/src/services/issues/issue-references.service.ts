@@ -5,6 +5,8 @@ import { and, asc, eq, inArray, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { DATABASE } from '../../database/database.module.js';
+import { installationCaller } from '../../lib/apps/installation-context.js';
+import { grants } from '../../lib/apps/permissions.js';
 import type { Commit } from '../../lib/git/commits/list-commits.js';
 import { closeIssue } from '../../lib/issues/close-issue.js';
 import type { Executor } from '../../lib/db/executor.js';
@@ -241,6 +243,10 @@ export class IssueReferencesService {
     if (sources.length === 0) return [];
 
     const writer = actorId ? { userId: actorId } : null;
+    // A bot closes only what the token in hand could: its installation's repositories, narrowed as the token was, and with `issues: write`.
+    const caller = installationCaller.getStore();
+    const token = caller?.botUserId === actorId ? caller : undefined;
+    if (token && !grants(token.permissions, 'issues', 'write')) return [];
     const targets = await db
       .select({
         issueId: schema.issue.id,
@@ -252,7 +258,11 @@ export class IssueReferencesService {
           memberRole: schema.member.role,
           teamRole: teamRoleOf(schema.repository.id, writer),
           basePermission: basePermissionOf(schema.repository.organizationId),
-          installationRole: installationRoleOf(schema.repository, writer),
+          installationRole: installationRoleOf(
+            schema.repository,
+            writer,
+            token,
+          ),
         },
       })
       .from(schema.issueReference)

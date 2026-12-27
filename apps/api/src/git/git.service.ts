@@ -1,6 +1,7 @@
 import { type Database, schema } from '@ghost/db';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Readable } from 'node:stream';
 
 import { RepositoryMaterializerService } from '../services/git/materializer/repository-materializer.service.js';
@@ -208,7 +209,7 @@ export class GitService {
     });
 
     // Fire-and-forget: a push must not wait on a history walk or a reindex, and an interrupted index leaves a cursor the next sync tops up.
-    result.once('close', async () => {
+    const followUp = async () => {
       void this.pullRefs.syncAfterPush({ repositoryId, transitions });
       // An import is history, not activity: its push names every branch and tag the repository ever had.
       if (!importing) {
@@ -263,7 +264,9 @@ export class GitService {
           `Publishing push events failed for ${repositoryId}: ${errorMessage(error)}`,
         ),
       );
-    });
+    };
+    // Bound to the request, since what closes the stream need not be: closing issues asks which installation is pushing.
+    result.once('close', AsyncLocalStorage.bind(followUp));
 
     return {
       headers: resultHeaders('git-receive-pack'),

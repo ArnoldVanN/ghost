@@ -100,6 +100,7 @@ import {
   ownerNameOf,
   type Repository,
   readableBy,
+  readableRepositoryIds,
   roleOf,
   teamRoleOf,
 } from '../../lib/repositories/access/repository-access.js';
@@ -108,6 +109,7 @@ import {
   BlobNotFoundError,
   BranchNotFoundError,
   CannotForkOwnRepositoryError,
+  PublicForkOfPrivateRepositoryError,
   CommitNotFoundError,
   InvalidRepositoryNameError,
   RepositoryAlreadyForkedError,
@@ -656,7 +658,17 @@ export class RepositoriesService {
               schema.organization,
               eq(schema.organization.id, schema.repository.organizationId),
             )
-            .where(eq(schema.repository.id, repository.parentRepositoryId))
+            .where(
+              // A parent the viewer cannot read reads as no parent, or the fork would tell that it exists.
+              inArray(
+                schema.repository.id,
+                readableRepositoryIds(
+                  this.db,
+                  requesterId ? { userId: requesterId } : null,
+                  eq(schema.repository.id, repository.parentRepositoryId),
+                ),
+              ),
+            )
         : [],
     ]);
 
@@ -704,6 +716,8 @@ export class RepositoriesService {
         );
       if (!policy?.allowed) throw new PrivateForkingDisabledError();
     }
+    if (parent.visibility === 'private' && visibility === 'public')
+      throw new PublicForkOfPrivateRepositoryError();
     const namespace: Namespace = organization
       ? await organizationToCreateIn(
           this.db,
@@ -1125,6 +1139,18 @@ export class RepositoriesService {
       !atLeast(repository.viewerRole, 'admin')
     ) {
       throw new RepositoryForbiddenError();
+    }
+    if (
+      visibility === 'public' &&
+      repository.visibility === 'private' &&
+      repository.parentRepositoryId
+    ) {
+      const [parent] = await this.db
+        .select({ visibility: schema.repository.visibility })
+        .from(schema.repository)
+        .where(eq(schema.repository.id, repository.parentRepositoryId));
+      if (parent?.visibility === 'private')
+        throw new PublicForkOfPrivateRepositoryError();
     }
 
     if (defaultBranch !== undefined) {

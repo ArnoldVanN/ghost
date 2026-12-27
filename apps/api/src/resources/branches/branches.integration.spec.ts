@@ -151,7 +151,7 @@ describe.skipIf(!CONNECTION)('branches', () => {
         ),
         new CommitVerificationService(
           db,
-          new UsersService(db),
+          new UsersService(db, new ConfigService()),
           new CommitSigningService(new ConfigService()),
         ),
       ),

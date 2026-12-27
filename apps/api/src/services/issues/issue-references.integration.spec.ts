@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import path from 'node:path';
 import { createDatabase, type Database, type Pool, schema } from '@ghost/db';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -57,7 +58,7 @@ describe.skipIf(!CONNECTION)('issue references', () => {
     references = new IssueReferencesService(db);
     issues = new IssuesService(
       db,
-      new UsersService(db),
+      new UsersService(db, new ConfigService()),
       new RepositoryAccessService(db),
       references,
       noRanges,
@@ -376,7 +377,7 @@ describe.skipIf(!CONNECTION)('issue references', () => {
     } as unknown as PullRequestRangesService;
     const closing = new IssuesService(
       db,
-      new UsersService(db),
+      new UsersService(db, new ConfigService()),
       new RepositoryAccessService(db),
       references,
       ranges,

@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import path from 'node:path';
 import { createDatabase, type Database, type Pool, schema } from '@ghost/db';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
@@ -102,6 +103,15 @@ describe.skipIf(!CONNECTION)('notifications', () => {
     return Object.fromEntries(rows.map(({ userId, ...row }) => [userId, row]));
   }
 
+  /** Only someone with a role on the repository can be assigned. */
+  const collaborate = (userId: string) =>
+    db.insert(schema.repositoryCollaborator).values({
+      repositoryId: repository.id,
+      userId,
+      role: 'read',
+      acceptedAt: new Date(),
+    });
+
   const emailsTo = () =>
     sendThreadEmail.mock.calls.map(([to, email]) => [to, email.template]);
 
@@ -114,7 +124,7 @@ describe.skipIf(!CONNECTION)('notifications', () => {
     const access = new RepositoryAccessService(db);
     issues = new IssuesService(
       db,
-      new UsersService(db),
+      new UsersService(db, new ConfigService()),
       access,
       new IssueReferencesService(db),
       noRanges,
@@ -169,6 +179,7 @@ describe.skipIf(!CONNECTION)('notifications', () => {
   });
 
   it('notifies mentioned and assigned people when an issue opens, and subscribes them', async () => {
+    await collaborate(BOB);
     const issue = await open('@ntf-alice can you look? cc @ntf-nobody', OWNER, [
       'ntf-bob',
     ]);
@@ -365,6 +376,7 @@ describe.skipIf(!CONNECTION)('notifications', () => {
   });
 
   it('notifies about assigning, closing, reopening and merging', async () => {
+    await collaborate(ALICE);
     const issue = await open(null, CAROL);
     await issues.setIssueAssignees({
       ...ref(OWNER, issue.number),

@@ -16,7 +16,7 @@ import { AuthService } from '@thallesp/nestjs-better-auth';
 import { eq } from 'drizzle-orm';
 import { GraphQLObjectType } from 'graphql';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { DATABASE } from '../src/database/database.module.js';
 import { APP_PERMISSION } from '../src/lib/apps/app-permission.js';
@@ -25,6 +25,7 @@ import {
   GRAPHQL_TYPE_PERMISSIONS,
 } from '../src/lib/apps/graphql-permissions.js';
 import type { Auth } from '../src/lib/auth.js';
+import { IssueReferencesService } from '../src/services/issues/issue-references.service.js';
 import { hasBackends, signUp, startApp } from './harness.js';
 
 const FORBIDDEN = 'Resource not accessible by integration';
@@ -407,6 +408,35 @@ describe.skipIf(!hasBackends)('App permissions on installation tokens', () => {
       expect(created.errors).toBeUndefined();
       expect(created.data.createIssue.issue.title).toBe('From GraphQL');
     });
+
+    it('a mutation needs the installation to cover the repository, public or not', async () => {
+      const {
+        data: { repository },
+      } = await graphql(token, REPOSITORY, { owner: installerName, name: pub });
+      const { body: issue } = await as(installer.key)
+        .post(`/api/v3/repos/${installerName}/${pub}/issues`, { title: 'Mine' })
+        .expect(201);
+
+      for (const [query, id] of [
+        [
+          `mutation($id: ID!) { createIssue(input: { repositoryId: $id, title: "Uninvited" }) { issue { title } } }`,
+          repository.id,
+        ],
+        [
+          `mutation($id: ID!) { addComment(input: { subjectId: $id, body: "Uninvited" }) { clientMutationId } }`,
+          issue.node_id,
+        ],
+      ]) {
+        const refused = await graphql(token, query, { id });
+        expect(refused.errors?.[0].message).toBe(FORBIDDEN);
+      }
+      const { body: comments } = await as(installer.key)
+        .get(
+          `/api/v3/repos/${installerName}/${pub}/issues/${issue.number}/comments`,
+        )
+        .expect(200);
+      expect(comments).toEqual([]);
+    });
   });
 
   it('writes where the installation allows', async () => {
@@ -553,6 +583,86 @@ describe.skipIf(!hasBackends)('App permissions on installation tokens', () => {
     );
     expect(stdout).toContain('refs/heads/bot');
   });
+
+  it('closes by keyword only the issues its token could close', async () => {
+    const both = await installedApp({ contents: 'write', issues: 'write' }, [
+      { cookie: installer.cookie, account: installerName },
+      { cookie: other.cookie, account: otherName },
+    ]);
+    const openPub = `apoppub${stamp}`;
+    await createRepository(other.cookie, openPub, 'public');
+    const openIssue = async (who: typeof installer, repo: string) =>
+      (
+        await as(who.key)
+          .post(`/api/v3/repos/${repo}/issues`, { title: 'Close me' })
+          .expect(201)
+      ).body.number as number;
+    const issues = {
+      own: `${installerName}/${r1}#${await openIssue(installer, `${installerName}/${r1}`)}`,
+      narrowedAway: `${installerName}/${pub}#${await openIssue(installer, `${installerName}/${pub}`)}`,
+      otherInstallation: `${otherName}/${openPub}#${await openIssue(other, `${otherName}/${openPub}`)}`,
+    };
+    const stateOf = async (issue: string) => {
+      const [repo, number] = issue.split('#');
+      return (
+        await as(installer.key)
+          .get(`/api/v3/repos/${repo}/issues/${number}`)
+          .expect(200)
+      ).body.state as string;
+    };
+    /** Pushes a commit naming every issue to `repo`'s default branch, and waits for its follow-up to end. */
+    const pushClosing = async (credential: string, repo: string) => {
+      const references = app.get(IssueReferencesService);
+      const closing = vi.spyOn(references, 'closeFromCommits');
+      const clone = path.join(work, `closing-${credential.slice(-8)}`);
+      try {
+        await git(
+          work,
+          'clone',
+          '-q',
+          remote(credential, installerName, repo),
+          clone,
+        );
+        await git(
+          clone,
+          'commit',
+          '-q',
+          '--allow-empty',
+          '-m',
+          Object.values(issues)
+            // Its own repository goes by number alone, as a private one named in full does not resolve for a bot.
+            .map(
+              (issue) =>
+                `Fixes ${issue.replace(`${installerName}/${r1}#`, '#')}`,
+            )
+            .join('\n'),
+        );
+        await git(clone, 'push', '-q', 'origin', 'HEAD:main');
+        await vi.waitFor(() => expect(closing).toHaveBeenCalledOnce(), 15_000);
+        await closing.mock.results[0]!.value;
+      } finally {
+        closing.mockRestore();
+      }
+    };
+
+    await pushClosing(
+      await both.mint(undefined, {
+        repositories: [r1],
+        permissions: { contents: 'write' },
+      }),
+      r1,
+    );
+    expect(await stateOf(issues.own)).toBe('open');
+
+    await pushClosing(await both.mint(undefined, { repositories: [r1] }), r1);
+    expect(await stateOf(issues.own)).toBe('closed');
+    expect(await stateOf(issues.narrowedAway)).toBe('open');
+    expect(await stateOf(issues.otherInstallation)).toBe('open');
+
+    await pushClosing(await both.mint(), r1);
+    expect(await stateOf(issues.narrowedAway)).toBe('closed');
+    expect(await stateOf(issues.otherInstallation)).toBe('open');
+  }, 60_000);
 
   it('leaves users alone', async () => {
     await as(installer.key)

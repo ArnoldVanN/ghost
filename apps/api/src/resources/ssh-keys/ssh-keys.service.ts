@@ -45,7 +45,8 @@ export class SshKeysService {
     userId: string,
     line: string,
     title?: string,
-    oauthClientId?: string | null,
+    /** The OAuth app adding the key, and the scopes of the token it adds it with. */
+    app?: { clientId: string; scopes: readonly string[] },
   ): Promise<SshKeyDTO> {
     const key = (() => {
       try {
@@ -65,7 +66,8 @@ export class SshKeysService {
           key.type,
         fingerprint: key.fingerprint,
         publicKey: key.blob,
-        oauthClientId,
+        oauthClientId: app?.clientId,
+        oauthScopes: app && [...app.scopes],
       })
       .onConflictDoNothing()
       .returning({
@@ -103,6 +105,7 @@ export class SshKeysService {
         username: schema.user.username,
         publicKey: schema.userSshKey.publicKey,
         oauthClientId: schema.userSshKey.oauthClientId,
+        oauthScopes: schema.userSshKey.oauthScopes,
         legacy: schema.userSshKey.legacy,
       })
       .from(schema.userSshKey)

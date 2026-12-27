@@ -41,6 +41,7 @@ import {
   type Actor,
   type Repository,
 } from '../../../lib/repositories/access/repository-access.js';
+import { assertScopesReach } from '../../../lib/repositories/access/token-scopes.js';
 import { RepositoryNotFoundError } from '../../../lib/repositories/repositories.errors.js';
 import { SshKeysService } from '../../../resources/ssh-keys/ssh-keys.service.js';
 import {
@@ -70,6 +71,8 @@ interface SessionActor {
   username: string;
   /** The OAuth app that added the key, whose organization restrictions the connection inherits. */
   oauthClientId: string | null;
+  /** What that app's token could do when it added the key; null for a key no app is known to have added, which reaches all its account does. */
+  scopes: readonly string[] | null;
   /** A key added before its OAuth app was recorded, so it may have come from any app. */
   legacy: boolean;
 }
@@ -176,6 +179,7 @@ export class SshServerService implements OnModuleInit, OnApplicationShutdown {
       actor: null,
       username: '',
       oauthClientId: null,
+      scopes: null,
       legacy: false,
     };
     let attempts = 0;
@@ -223,6 +227,7 @@ export class SshServerService implements OnModuleInit, OnApplicationShutdown {
     state.actor = { userId: row.userId };
     state.username = row.username ?? 'there';
     state.oauthClientId = row.oauthClientId;
+    state.scopes = row.oauthClientId ? (row.oauthScopes ?? []) : null;
     state.legacy = row.legacy;
     ctx.accept();
     this.keys
@@ -268,7 +273,7 @@ export class SshServerService implements OnModuleInit, OnApplicationShutdown {
   private async exec(
     channel: ServerChannel,
     command: string,
-    { actor, username, oauthClientId, legacy }: SessionActor,
+    { actor, username, oauthClientId, scopes, legacy }: SessionActor,
     protocol: string | undefined,
   ) {
     this.logger.debug(`SSH exec ${command}`);
@@ -293,18 +298,20 @@ export class SshServerService implements OnModuleInit, OnApplicationShutdown {
           return end(channel, 1);
         }
       }
+      const operation = (
+        'service' in parsed
+          ? parsed.service === 'git-receive-pack'
+          : parsed.operation === 'upload'
+      )
+        ? 'write'
+        : 'read';
       const repository = await this.access.authorize({
         username: parsed.username,
         repo: parsed.repo,
         requesterId: actor?.userId,
-        operation: (
-          'service' in parsed
-            ? parsed.service === 'git-receive-pack'
-            : parsed.operation === 'upload'
-        )
-          ? 'write'
-          : 'read',
+        operation,
       });
+      if (scopes) assertScopesReach(scopes, repository, operation);
       // A key an OAuth app added cannot reach repositories of an organization that has not approved the app, as with its token over HTTP. A legacy key's app is unknown, so restrictions refuse it outright.
       if (
         (oauthClientId || legacy) &&

@@ -573,7 +573,7 @@ export class PullRequestPushesService {
         if (current === after) {
           await tx
             .update(schema.pullRequest)
-            .set({ headPushedById: pushedBy })
+            .set({ headPushedById: pushedBy, headPushedSha: after })
             .where(eq(schema.pullRequest.issueId, pull.issueId));
         }
         await recordCommitEvents(tx, {

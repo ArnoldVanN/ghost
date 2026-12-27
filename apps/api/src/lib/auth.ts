@@ -33,6 +33,7 @@ import {
 } from './github/oauth-apps.js';
 import { ACCESS_TOKEN_EXPIRES_IN } from './github/refresh-tokens.js';
 import { KNOWN_SCOPES, NO_SCOPE } from './github/scopes.js';
+import { deleteAppSshKeys } from './oauth-apps/delete-app-ssh-keys.js';
 
 export type AuthConfig = {
   secret: string;
@@ -91,7 +92,7 @@ export function withWebCallback(url: string, webAppUrl?: string): string {
 /** `Authorization: token|Bearer <key>`, the two schemes gh and other GitHub clients send. */
 export const AUTHORIZATION_TOKEN = /^(?:token|bearer)\s+(\S+)$/i;
 
-/** How recent a sign-in must be to create an access token from the browser. */
+/** How recent a sign-in must be to create an access token from the browser, or let an app have one. */
 const KEY_REAUTH_WINDOW_MS = 15 * 60 * 1000;
 
 /** Endpoints that take an address in the body and look a user up by it. */
@@ -106,15 +107,24 @@ function beforeAuthHooks(db: Database) {
       return;
     }
 
-    // A key outlives the session and skips 2FA, so minting one from the browser needs a recent sign-in; server-side mints (OAuth apps, imports) carry no request.
-    if (ctx.path === '/api-key/create' && ctx.request) {
+    // A key outlives the session and skips 2FA, so minting one from the browser needs a recent sign-in, and so does approving an app, which ends in a key too. Server-side mints (OAuth apps, imports) carry no request.
+    if (
+      ctx.request &&
+      (ctx.path === '/api-key/create' ||
+        ctx.path === '/device/approve' ||
+        (ctx.path === '/oauth2/consent' &&
+          (ctx.body as { accept?: unknown } | undefined)?.accept !== false))
+    ) {
       const session = await getSessionFromCtx(ctx);
       const age = session
         ? Date.now() - new Date(session.session.createdAt).getTime()
         : 0;
       if (age > KEY_REAUTH_WINDOW_MS) {
         throw APIError.from('FORBIDDEN', {
-          message: 'Sign in again to create an access token',
+          message:
+            ctx.path === '/api-key/create'
+              ? 'Sign in again to create an access token'
+              : 'Sign in again to authorize an app',
           code: 'SESSION_NOT_FRESH',
         });
       }
@@ -159,18 +169,18 @@ function beforeAuthHooks(db: Database) {
   });
 }
 
+const emailTaken = () =>
+  APIError.from('UNPROCESSABLE_ENTITY', {
+    message: 'That email address is already taken',
+    code: 'EMAIL_ALREADY_TAKEN',
+  });
+
 /** Better Auth checks uniqueness against `user.email` alone, so without this a change-email could take an address another account verified as an extra. Claiming the account's own extra drops that row instead. */
 async function assertEmailAvailable(
   db: Database,
   email: string,
   userId: string | null,
 ) {
-  const taken = () =>
-    APIError.from('UNPROCESSABLE_ENTITY', {
-      message: 'That email address is already taken',
-      code: 'EMAIL_ALREADY_TAKEN',
-    });
-
   const [[primaryOwner], [extraOwner]] = await Promise.all([
     db
       .select({ id: schema.user.id })
@@ -186,9 +196,9 @@ async function assertEmailAvailable(
       .where(eq(schema.userEmail.email, email)),
   ]);
 
-  if (primaryOwner && primaryOwner.id !== userId) throw taken();
+  if (primaryOwner && primaryOwner.id !== userId) throw emailTaken();
   if (!extraOwner) return null;
-  if (extraOwner.userId !== userId) throw taken();
+  if (extraOwner.userId !== userId) throw emailTaken();
 
   if (!extraOwner.verified) {
     throw APIError.from('UNPROCESSABLE_ENTITY', {
@@ -424,6 +434,18 @@ export function createAuth(db: Database, config: AuthConfig) {
         create: {
           before: async (data) => {
             await assertNameFree(db, data.username, 'username');
+
+            // Better Auth looks for the address among primaries alone. An extra nobody confirmed does not count, or adding an address would keep its owner from signing up.
+            const [extra] = await db
+              .select({ id: schema.userEmail.id })
+              .from(schema.userEmail)
+              .where(
+                and(
+                  eq(schema.userEmail.email, data.email.trim().toLowerCase()),
+                  eq(schema.userEmail.verified, true),
+                ),
+              );
+            if (extra) throw emailTaken();
           },
         },
         update: {
@@ -469,6 +491,8 @@ export function createAuth(db: Database, config: AuthConfig) {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: Boolean(config.sendVerificationEmail),
+      // Whoever resets a password may be shutting out someone who already got in.
+      revokeSessionsOnPasswordReset: true,
       sendResetPassword: config.sendResetPassword
         ? async ({ user, url }) =>
             config.sendResetPassword!({
@@ -559,7 +583,7 @@ export function createAuth(db: Database, config: AuthConfig) {
               .values({ organizationId: organization.id })
               .onConflictDoNothing();
           },
-          // `referenceId` has no foreign key, so the organization's OAuth apps and the keys they minted go here.
+          // `referenceId` has no foreign key, so the organization's OAuth apps and the keys they minted or added go here.
           afterDeleteOrganization: async ({ organization }) => {
             const apps = await db
               .delete(schema.oauthClient)
@@ -570,6 +594,7 @@ export function createAuth(db: Database, config: AuthConfig) {
               await db
                 .delete(schema.apikey)
                 .where(inArray(keyOauthClientId, clientIds));
+              await deleteAppSshKeys(db, clientIds);
             }
             await config.onOrganizationDeleted?.(organization.id, clientIds);
           },

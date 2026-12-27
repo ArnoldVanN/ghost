@@ -454,7 +454,7 @@ describe.skipIf(!CONNECTION)('GitHub imports', () => {
         .where(eq(schema.repository.id, repositoryId));
       const issues = new IssuesService(
         db,
-        new UsersService(db),
+        new UsersService(db, new ConfigService()),
         new RepositoryAccessService(db),
         new IssueReferencesService(db),
         noRanges,

@@ -18,6 +18,7 @@ import {
   setOauthClientFields,
 } from '../../lib/github/oauth-apps.js';
 import { lockGrant } from '../../lib/github/refresh-tokens.js';
+import { deleteAppSshKeys } from '../../lib/oauth-apps/delete-app-ssh-keys.js';
 import {
   AuthorizedOauthAppNotFoundError,
   BuiltInOauthAppError,
@@ -217,7 +218,7 @@ export class OauthAppsService {
     return { clientSecret: rotated.client_secret as string };
   }
 
-  /** Deletes the app and the keys it minted for every user, as GitHub revokes every token of a deleted app. */
+  /** Deletes the app with the keys it minted and the SSH keys it added for every user, as GitHub revokes every token of a deleted app. */
   async remove(
     headers: Headers,
     userId: string,
@@ -225,6 +226,7 @@ export class OauthAppsService {
   ): Promise<void> {
     const organizationId = await this.editable(userId, clientId);
     await this.db.delete(schema.apikey).where(eq(keyOauthClientId, clientId));
+    await deleteAppSshKeys(this.db, [clientId]);
     await this.actingFor(organizationId, () =>
       this.auth.api.deleteOAuthClient({
         headers,
@@ -348,7 +350,7 @@ export class OauthAppsService {
     return { apps };
   }
 
-  /** Deletes this user's keys and refresh tokens for the app and their consent, so the app asks again next time. Other users' grants stay. */
+  /** Deletes this user's keys and refresh tokens for the app, the SSH keys it added for them and their consent, so the app asks again next time. Other users' grants stay. */
   async revokeAuthorized(userId: string, clientId: string): Promise<void> {
     const app = await findOauthApp(this.db, clientId);
     if (app?.ghostAppId) {
@@ -359,30 +361,33 @@ export class OauthAppsService {
       if (!revoked) throw new AuthorizedOauthAppNotFoundError();
       return;
     }
-    const { keys, refreshTokens } = await this.db.transaction(async (tx) => {
-      await lockGrant(tx, clientId, userId);
-      return {
-        keys: await tx
-          .delete(schema.apikey)
-          .where(
-            and(
-              eq(schema.apikey.referenceId, userId),
-              eq(keyOauthClientId, clientId),
-            ),
-          )
-          .returning({ id: schema.apikey.id }),
-        refreshTokens: await tx
-          .delete(schema.oauthAppRefreshToken)
-          .where(
-            and(
-              eq(schema.oauthAppRefreshToken.userId, userId),
-              eq(schema.oauthAppRefreshToken.clientId, clientId),
-            ),
-          )
-          .returning({ id: schema.oauthAppRefreshToken.id }),
-      };
-    });
-    if (keys.length === 0 && refreshTokens.length === 0)
+    const { keys, refreshTokens, sshKeys } = await this.db.transaction(
+      async (tx) => {
+        await lockGrant(tx, clientId, userId);
+        return {
+          keys: await tx
+            .delete(schema.apikey)
+            .where(
+              and(
+                eq(schema.apikey.referenceId, userId),
+                eq(keyOauthClientId, clientId),
+              ),
+            )
+            .returning({ id: schema.apikey.id }),
+          refreshTokens: await tx
+            .delete(schema.oauthAppRefreshToken)
+            .where(
+              and(
+                eq(schema.oauthAppRefreshToken.userId, userId),
+                eq(schema.oauthAppRefreshToken.clientId, clientId),
+              ),
+            )
+            .returning({ id: schema.oauthAppRefreshToken.id }),
+          sshKeys: await deleteAppSshKeys(tx, [clientId], userId),
+        };
+      },
+    );
+    if (keys.length === 0 && refreshTokens.length === 0 && sshKeys === 0)
       throw new AuthorizedOauthAppNotFoundError();
     await this.db
       .delete(schema.oauthConsent)

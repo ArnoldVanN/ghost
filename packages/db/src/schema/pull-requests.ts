@@ -62,6 +62,8 @@ export const pullRequest = pgTable(
 
     // who pushed the current head.  A suggestion apply counts as a push. Read by require_last_push_approval.
     headPushedById: text().references(() => user.id, { onDelete: "set null" }),
+    // The head `headPushedById` pushed. Pushes are recorded after they land, so while the branch stands anywhere else its last pusher is unknown.
+    headPushedSha: text(),
 
     mergedAt: timestamp({ withTimezone: true }),
   },

@@ -1,5 +1,5 @@
 import { type Database, schema } from '@ghost/db';
-import type { Role } from '@ghost/permissions';
+import { atLeast, type Role } from '@ghost/permissions';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   and,
@@ -41,6 +41,7 @@ import {
   InvalidLabelNameError,
   IssueCommentNotFoundError,
   IssueEventNotFoundError,
+  AssigneeNotEligibleError,
   IssueNotFoundError,
   IssueNotOpenError,
   LabelAlreadyExistsError,
@@ -187,7 +188,10 @@ export class IssuesService {
       repository.id,
       dedupe(body.labels ?? []),
     );
-    const assignees = await this.resolveUsers(dedupe(body.assignees ?? []));
+    // Dropped rather than refused, as on GitHub: a template or a link may name them for an author who cannot assign.
+    const assignees = atLeast(repository.viewerRole, 'triage')
+      ? await this.resolveAssignees(repository.id, dedupe(body.assignees ?? []))
+      : [];
 
     const created = await this.open(
       {
@@ -1612,21 +1616,18 @@ export class IssuesService {
   async setIssueAssignees(
     params: IssueRef & { requesterId: string; usernames: string[] },
   ) {
-    const { issue } = await this.load(params);
-    if (issue.authorId !== params.requesterId) {
-      await this.access.authorize({ ...params, operation: 'triage' });
-    }
-
-    const usernames = dedupe(
-      params.usernames.map((name) => name.trim()).filter(Boolean),
-    );
-    const users = await this.resolveUsers(usernames);
+    const { issue } = await this.load({ ...params, operation: 'triage' });
 
     const current = await this.db
       .select({ userId: schema.issueAssignee.userId })
       .from(schema.issueAssignee)
       .where(eq(schema.issueAssignee.issueId, issue.id));
     const currentIds = new Set(current.map((row) => row.userId));
+    const users = await this.resolveAssignees(
+      issue.repositoryId,
+      dedupe(params.usernames.map((name) => name.trim()).filter(Boolean)),
+      { issue, assigned: currentIds },
+    );
     const nextIds = new Set(users.map((user) => user.id));
 
     const added = users.filter((user) => !currentIds.has(user.id));
@@ -1919,11 +1920,55 @@ export class IssuesService {
     return rows.map((row) => row.issueId);
   }
 
-  private async resolveUsers(usernames: string[]) {
-    if (usernames.length === 0) return [];
-    return Promise.all(
+  /** The accounts behind `usernames`, refusing one who may not be assigned. Whoever is assigned already stays so, though their role is gone. */
+  private async resolveAssignees(
+    repositoryId: string,
+    usernames: string[],
+    on?: {
+      issue: { id: string; authorId: string };
+      assigned: ReadonlySet<string>;
+    },
+  ) {
+    const users = await Promise.all(
       usernames.map((username) => this.users.getUserByUsername(username)),
     );
+    const assignable = await this.assignable(
+      repositoryId,
+      users.map(({ id }) => id).filter((id) => !on?.assigned.has(id)),
+      on?.issue,
+    );
+    const refused = users.find(
+      ({ id }) => !on?.assigned.has(id) && !assignable.has(id),
+    );
+    if (refused) throw new AssigneeNotEligibleError(refused.username ?? '');
+    return users;
+  }
+
+  /** Those of `userIds` who may be assigned, as on GitHub: whoever holds a role on the repository, and on `issue` its author and commenters. */
+  async assignable(
+    repositoryId: string,
+    userIds: string[],
+    issue?: { id: string; authorId: string },
+  ) {
+    const [roles, commenters] = await Promise.all([
+      this.access.explicitRoles(repositoryId, userIds),
+      issue && userIds.length > 0
+        ? this.db
+            .selectDistinct({ id: schema.issueComment.authorId })
+            .from(schema.issueComment)
+            .where(
+              and(
+                eq(schema.issueComment.issueId, issue.id),
+                inArray(schema.issueComment.authorId, userIds),
+              ),
+            )
+        : [],
+    ]);
+    return new Set([
+      ...roles.keys(),
+      ...commenters.map(({ id }) => id),
+      ...(issue ? [issue.authorId] : []),
+    ]);
   }
 }
 

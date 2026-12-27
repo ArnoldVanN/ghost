@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import path from 'node:path';
 import { createDatabase, type Database, type Pool, schema } from '@ghost/db';
 import { eq, inArray } from 'drizzle-orm';
@@ -54,7 +55,7 @@ describe.skipIf(!CONNECTION)('the timeline GitHub views translate', () => {
     await migrate(db, { migrationsFolder: MIGRATIONS });
     issues = new IssuesService(
       db,
-      new UsersService(db),
+      new UsersService(db, new ConfigService()),
       new RepositoryAccessService(db),
       new IssueReferencesService(db),
       { atClose: async () => null } as unknown as PullRequestRangesService,
