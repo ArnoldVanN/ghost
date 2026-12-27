@@ -1,3 +1,4 @@
+# For development: the credentials here are public, so every port is published to this machine alone.
 name: ghost
 
 services:
@@ -9,7 +10,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: ghost
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres:/var/lib/postgresql
     healthcheck:
@@ -22,7 +23,7 @@ services:
     image: redis:8-alpine
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -40,8 +41,8 @@ services:
       RUSTFS_ACCESS_KEY: ghost
       RUSTFS_SECRET_KEY: ghostsecret
     ports:
-      - "9000:9000" # S3 API
-      - "9001:9001" # console
+      - "127.0.0.1:9000:9000" # S3 API
+      - "127.0.0.1:9001:9001" # console
     volumes:
       - rustfs:/data
       - rustfs_logs:/logs
@@ -96,11 +97,11 @@ services:
     environment:
       PORT: 3001
       REDIS_URL: redis://redis:6379
-      WEB_API_SECRET: ${WEB_API_SECRET:-devwebsecretdevwebsecret}
+      WEB_API_SECRET: ${WEB_API_SECRET:?set WEB_API_SECRET in .env}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
       PYROSCOPE_SERVER_ADDRESS: http://lgtm:4040
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/ghost
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-devsecretdevsecretdevsecret00000}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
       BETTER_AUTH_URL: http://localhost:3001
       AUTH_TRUSTED_ORIGINS: http://localhost:3000
       S3_ENDPOINT: http://rustfs:9000
@@ -116,8 +117,8 @@ services:
       IMPORTER_URL: http://importer:3004
       IMPORTER_SECRET: ${IMPORTER_SECRET:-}
     ports:
-      - "3001:3001"
-      - "1031:1031"
+      - "127.0.0.1:3001:3001"
+      - "127.0.0.1:1031:1031"
 
   # No published port: only the api hands it jobs. Imports stay off until GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET and IMPORTER_SECRET are set.
   importer:
@@ -169,9 +170,9 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
       # The Next.js server is inside the network, where `localhost` is itself.
       INTERNAL_API_URL: http://api:3001
-      WEB_API_SECRET: ${WEB_API_SECRET:-devwebsecretdevwebsecret}
+      WEB_API_SECRET: ${WEB_API_SECRET:?set WEB_API_SECRET in .env}
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
 
   docs:
     build:
@@ -185,16 +186,16 @@ services:
     environment:
       PORT: 3003
     ports:
-      - "3003:3003"
+      - "127.0.0.1:3003:3003"
 
   lgtm:
     image: grafana/otel-lgtm:latest
     restart: unless-stopped
     ports:
-      - "3100:3000" # Grafana; 3000 is the web app's
-      - "4317:4317" # OTLP gRPC
-      - "4318:4318" # OTLP HTTP
-      - "4040:4040" # Pyroscope
+      - "127.0.0.1:3100:3000" # Grafana; 3000 is the web app's
+      - "127.0.0.1:4317:4317" # OTLP gRPC
+      - "127.0.0.1:4318:4318" # OTLP HTTP
+      - "127.0.0.1:4040:4040" # Pyroscope
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?set GRAFANA_PASSWORD in .env}

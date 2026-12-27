@@ -33,7 +33,7 @@ Two design choices worth knowing:
 
 ## Permissions
 
-Reading, opening and commenting need `read` (anyone, on a public repository). Editing, closing and labeling need the author or `triage`. Assigning needs `triage`, and takes people with a role on the repository or a part in the issue; assignees an author without it sends along are dropped. Managing the label list needs `write`.
+Reading, opening and commenting need `read` (anyone, on a public repository). Editing and closing need the author or `triage`. Labeling and assigning need `triage`; of what an author without it sends along, only the labels and assignees an issue template of the repository names are kept. Assignees are people with a role on the repository or a part in the issue. Managing the label list needs `write`.
 
 ## The timeline
 

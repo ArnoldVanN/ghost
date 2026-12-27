@@ -14,7 +14,7 @@ docker compose exec lgtm sh -c 'cd /otel-lgtm/grafana && ./bin/grafana cli --hom
 
 Five wrong passwords in five minutes locks the account for five minutes, and the message stays "Invalid username or password" throughout. Wait it out rather than trying a sixth.
 
-Nothing is exported until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, and nothing is profiled until `PYROSCOPE_SERVER_ADDRESS` is: without a collector listening, the exporters retry and bury the logs. `.env.example` points both at the container, so `cp .env.example .env` plus `docker compose up -d lgtm` is enough for `bun run dev` on the host; compose sets them for the `api` and `web` services and holds both back until the collector is healthy.
+Nothing is exported until `OTEL_EXPORTER_OTLP_ENDPOINT` is set, and nothing is profiled until `PYROSCOPE_SERVER_ADDRESS` is: without a collector listening, the exporters retry and bury the logs. `.env.example` points both at the container, so `cp .env.example .env` with its secrets set plus `docker compose up -d lgtm` is enough for `bun run dev` on the host; compose sets them for the `api` and `web` services and holds both back until the collector is healthy.
 
 ## What is collected
 

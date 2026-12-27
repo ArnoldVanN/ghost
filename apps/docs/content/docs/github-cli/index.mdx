@@ -82,7 +82,7 @@ Each of these is run against a real Ghost server by the API's end-to-end suite.
 
 ## What is served
 
-GraphQL at `/api/graphql`:
+GraphQL at `/api/graphql`. A query may hold up to 2,000 fields, nest 25 deep, and ask for 500,000 nodes, counted as GitHub counts them by multiplying `first` and `last`:
 
 - Queries: `viewer`, `user`, `organization`, `repositoryOwner`, `repository`, `node`, `nodes`, `search(type: ISSUE)`, across every repository the token can read unless the query names one with `repo:`
 - Types: `User`, `Organization`, `Repository`, `Ref`, `Label`, `Issue`, `IssueComment`, `PullRequest` (with `reviewRequests`, `files`, `commits`, `reviews`, `latestReviews`, `reviewDecision`, `mergeable`, `mergeStateStatus`, `mergeCommit`, `mergedBy`, `baseRefOid`, `potentialMergeCommit`, `fullDatabaseId` and `closingIssuesReferences`), `PullRequestReview` (with `onBehalfOf`), `ReviewRequest`, `PullRequestCommit`, `Commit`, `PullRequestChangedFile`, `Release`
