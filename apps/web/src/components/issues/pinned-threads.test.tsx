@@ -33,9 +33,10 @@ describe("PinnedThreads", () => {
   test("links each issue in pinned order", () => {
     const html = render();
     expect(html).toContain('aria-label="Pinned issues"');
-    expect(html.indexOf("/acme/app/issues/7")).toBeLessThan(
-      html.indexOf("/acme/app/issues/3"),
-    );
+    expect(html.match(/\/acme\/app\/(?:issues|pull)\/\d+/g)).toEqual([
+      "/acme/app/issues/7",
+      "/acme/app/issues/3",
+    ]);
   });
 
   test("links pull requests to their own pages", () => {
