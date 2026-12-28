@@ -19,10 +19,15 @@ docker compose version *> $null; if ($LASTEXITCODE) { Die 'Docker Compose v2 is 
 docker info *> $null; if ($LASTEXITCODE) { Die 'Docker is installed but not running. Start Docker Desktop and run this again.' }
 
 $c = @{}
+$expanded = @()
 if (Test-Path $EnvFile) {
   foreach ($line in Get-Content $EnvFile) {
-    # Compose also accepts double quotes and none, so a line edited by hand may have either.
-    if ($line -match "^\s*(?<name>[A-Z0-9_]+)\s*=\s*(?:'(?<value>.*)'|`"(?<value>.*)`"|(?<value>.*?))(?:\s+#.*)?\s*$") { $c[$Matches.name] = $Matches.value }
+    # Every form Compose accepts, as a line edited by hand may have any of them.
+    if ($line -match "^\s*(?:export\s+)?(?<name>[A-Z0-9_]+)\s*[=:]\s*(?:(?<single>'(?<value>.*)')|(?<double>`"(?<value>.*)`")|(?<value>.*?))(?:\s+#.*)?\s*$") {
+      $entry = $Matches
+      $c[$entry.name] = $entry.value
+      if (-not $entry.single -and ($entry.value.Contains('$') -or ($entry.double -and $entry.value.Contains('\')))) { $expanded += $entry.name }
+    }
   }
   $keep = Read-Host 'Found an existing configuration. Start Ghost with it as is? [Y/n]'
   if ($keep -notmatch '^[Nn]') {
@@ -33,6 +38,8 @@ if (Test-Path $EnvFile) {
     }
     docker compose up -d --build; exit $LASTEXITCODE
   }
+  # This script writes values in single quotes, which would turn these into their literal text.
+  if ($expanded) { Die "Compose expands `$ or \ in the value of $($expanded -join ', '). Write the final value in single quotes in $EnvFile and run this again." }
 }
 
 function Ask($name, $question, $default = '') {

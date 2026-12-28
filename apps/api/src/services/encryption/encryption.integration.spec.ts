@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { createDatabase, type Database, type Pool, schema } from '@ghost/db';
-import { ConfigService } from '@nestjs/config';
+import type { ConfigService } from '@nestjs/config';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -32,12 +32,14 @@ describe.skipIf(!CONNECTION)('secret encryption', () => {
   const newKey = randomBytes(32).toString('base64');
 
   const withKeys = (current?: string, previous?: string) => {
-    const masterKeys = new MasterKeysService(
-      new ConfigService({
-        SECRETS_MASTER_KEY: current,
-        SECRETS_MASTER_KEY_PREVIOUS: previous,
-      }),
-    );
+    const config: Record<string, string | undefined> = {
+      SECRETS_MASTER_KEY: current,
+      SECRETS_MASTER_KEY_PREVIOUS: previous,
+    };
+    // A real ConfigService would read a key missing here from the shell's environment.
+    const masterKeys = new MasterKeysService({
+      get: (name: string) => config[name],
+    } as unknown as ConfigService);
     return {
       secrets: new SecretEncryptionService(db, masterKeys),
       rotation: new MasterKeyRotationService(db, masterKeys),
