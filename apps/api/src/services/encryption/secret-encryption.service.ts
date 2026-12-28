@@ -5,12 +5,17 @@ import { Inject, Injectable } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 
 import { DATABASE } from '../../database/database.module.js';
+import type { Executor } from '../../lib/db/executor.js';
 import { seal, unseal } from '../../lib/encryption/aes-gcm.js';
 import {
   type DataKeyOwner,
-  ownerContext,
+  type SecretId,
+  secretContext,
 } from '../../lib/encryption/data-key-owner.js';
-import { DataKeyNotFoundError } from '../../lib/encryption/encryption.errors.js';
+import {
+  DataKeyNotFoundError,
+  SecretUnreadableError,
+} from '../../lib/encryption/encryption.errors.js';
 import { MasterKeysService } from './master-keys.service.js';
 
 const wrappedKeyColumns = {
@@ -18,7 +23,7 @@ const wrappedKeyColumns = {
   masterKeyId: schema.dataKey.masterKeyId,
 };
 
-/** Encrypts the secrets of a repository or an organization with its data key (docs/0049). A value decrypts only for the owner and name it was encrypted for. */
+/** Encrypts the secrets of a repository or an organization with its data key (docs/0049). A value decrypts only for the owner, scope and name it was encrypted for. */
 @Injectable()
 export class SecretEncryptionService {
   constructor(
@@ -26,9 +31,14 @@ export class SecretEncryptionService {
     private readonly masterKeys: MasterKeysService,
   ) {}
 
-  /** The owner's first secret also creates its data key. */
-  async encrypt(owner: DataKeyOwner, name: string, value: string) {
-    const [wrapped] = await this.db
+  /** The owner's first secret also creates its data key. Inside a transaction, pass it as `executor`: on another connection the insert would wait for any lock it holds on the owner's row, forever. */
+  async encrypt(
+    owner: DataKeyOwner,
+    secret: SecretId,
+    value: string,
+    executor: Executor = this.db,
+  ) {
+    const [wrapped] = await executor
       .insert(schema.dataKey)
       .values({ ...owner, ...this.masterKeys.wrap(owner, randomBytes(32)) })
       // Changes nothing: DO NOTHING would not return the row of an owner that already has a key.
@@ -43,11 +53,11 @@ export class SecretEncryptionService {
     return seal(
       this.masterKeys.unwrap(owner, wrapped),
       value,
-      `${ownerContext(owner)}:${name}`,
+      secretContext(owner, secret),
     );
   }
 
-  async decrypt(owner: DataKeyOwner, name: string, sealed: string) {
+  async decrypt(owner: DataKeyOwner, secret: SecretId, sealed: string) {
     const [wrapped] = await this.db
       .select(wrappedKeyColumns)
       .from(schema.dataKey)
@@ -57,10 +67,13 @@ export class SecretEncryptionService {
           : eq(schema.dataKey.organizationId, owner.organizationId),
       );
     if (!wrapped) throw new DataKeyNotFoundError();
-    return unseal(
-      this.masterKeys.unwrap(owner, wrapped),
-      sealed,
-      `${ownerContext(owner)}:${name}`,
-    ).toString('utf8');
+    const dataKey = this.masterKeys.unwrap(owner, wrapped);
+    try {
+      return unseal(dataKey, sealed, secretContext(owner, secret)).toString(
+        'utf8',
+      );
+    } catch (error) {
+      throw new SecretUnreadableError(secret.name, error);
+    }
   }
 }

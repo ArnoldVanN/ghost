@@ -17,9 +17,18 @@ command -v docker >/dev/null || die "Docker is not installed: https://docs.docke
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing: https://docs.docker.com/compose/install/"
 docker info >/dev/null 2>&1 || die "Docker is installed but not running. Start it and run this again."
 
+# Return success for 32 bytes of base64, the only master keys the API starts with.
+is_key() {
+  local format='^[A-Za-z0-9+/_-]{43}=?$'
+  [[ $1 =~ $format ]]
+}
+
 keep=""
 if [[ -f $ENV_FILE ]]; then
   set -a; . "./$ENV_FILE"; set +a
+  for v in SECRETS_MASTER_KEY SECRETS_MASTER_KEY_PREVIOUS; do
+    [[ -z ${!v:-} ]] || is_key "${!v}" || die "$v in $ENV_FILE is not 32 bytes of base64. Correct it, or remove the line if no secret was ever saved with it, and run this again."
+  done
   read -r -p "Found an existing configuration. Start Ghost with it as is? [Y/n] " keep || true
   if [[ ! $keep =~ ^[Nn] ]]; then
     # An .env from before the master key existed. The newline first is for a file whose last line has none.
@@ -45,6 +54,13 @@ ask_secret() {
   echo
   [[ -n $ans ]] && printf -v "$1" '%s' "$ans"
   return 0
+}
+# ask_secret for a 32-byte base64 key; empty input leaves it for the caller to generate.
+ask_key() {
+  while ask_secret "$1" "$1 (32 bytes, base64)" && [[ -n ${!1:-} ]] && ! is_key "${!1}"; do
+    echo "Not 32 bytes of base64. Generate one with: openssl rand -base64 32"
+    printf -v "$1" '%s' ""
+  done
 }
 # Read a PEM file's path and store the key on one line with literal \n, which Ghost Sync turns back into newlines; empty input keeps the current key.
 ask_pem() {
@@ -186,8 +202,8 @@ say "Secrets (press enter to generate)"
 # every other stored secret, a new host key warns every client, a new signing key
 # unverifies every merge commit the old one signed.
 [[ -n ${BETTER_AUTH_SECRET:-} ]] || ask_secret BETTER_AUTH_SECRET "BETTER_AUTH_SECRET"
-[[ -n ${WEBHOOK_SECRET_KEY:-} ]] || ask_secret WEBHOOK_SECRET_KEY "WEBHOOK_SECRET_KEY (32 bytes, base64)"
-[[ -n ${SECRETS_MASTER_KEY:-} ]] || ask_secret SECRETS_MASTER_KEY "SECRETS_MASTER_KEY (32 bytes, base64)"
+[[ -n ${WEBHOOK_SECRET_KEY:-} ]] || ask_key WEBHOOK_SECRET_KEY
+[[ -n ${SECRETS_MASTER_KEY:-} ]] || ask_key SECRETS_MASTER_KEY
 [[ -n ${GIT_SSH_HOST_KEY:-} ]] || ask_secret GIT_SSH_HOST_KEY "GIT_SSH_HOST_KEY (base64 private key)"
 [[ -n ${COMMIT_SIGNING_KEY:-} ]] || ask_secret COMMIT_SIGNING_KEY "COMMIT_SIGNING_KEY (base64 armored OpenPGP private key)"
 BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-$(random 32)}

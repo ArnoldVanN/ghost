@@ -137,7 +137,7 @@ A version of Ghost from before compaction cannot open a compacted repository, or
 | --- | --- | --- |
 | `BETTER_AUTH_SECRET` | Signs sessions. Changing it signs everyone out | `openssl rand -base64 32` |
 | `WEBHOOK_SECRET_KEY` | Encrypts webhook signing secrets. Changing it breaks every existing webhook | `openssl rand -base64 32` |
-| `SECRETS_MASTER_KEY` | Encrypts the keys that the secrets of repositories and organizations are encrypted with. Saving a secret fails without it. Losing it makes every stored secret unreadable. To change it, see [below](#changing-the-master-key) | `openssl rand -base64 32` |
+| `SECRETS_MASTER_KEY` | Encrypts the keys that the secrets of repositories and organizations are encrypted with. Saving a secret fails without it, and the API does not start if it is not 32 bytes of base64. If you lose it, see [below](#after-losing-the-master-key). To change it, see [below](#changing-the-master-key) | `openssl rand -base64 32` |
 | `SECRETS_MASTER_KEY_PREVIOUS` | The previous master key, set only while `SECRETS_MASTER_KEY` is being changed | |
 | `GIT_SSH_HOST_KEY` | The server's SSH identity, base64 of an OpenSSH private key. Empty turns SSH off | see below |
 | `COMMIT_SIGNING_KEY` | Signs the commits Ghost writes: pull request merges, squashes and rebases, and applied suggestions. Base64 of an armored OpenPGP private key with no passphrase. Empty leaves them unsigned. Changing it unverifies every commit the old key signed | see below |
@@ -189,6 +189,33 @@ key may have leaked, read [After a leak](#after-a-leak) first.
    that line from `.env` and restart Ghost.
 
 Backups of the database from before the rotation still need the old key.
+
+Finish one rotation before you start the next. If one was left unfinished, some
+data keys still need a master key that is no longer configured, and the rotation
+prints the id of that key. Set `SECRETS_MASTER_KEY_PREVIOUS` to it, restart Ghost
+and run the rotation again. To see the id of a key you have:
+
+```bash
+printf %s "$KEY" | base64 -d | sha256sum | cut -c1-16   # macOS: shasum -a 256
+```
+
+### After losing the master key
+
+A repository or organization that already had a secret can neither read its
+secrets nor save new ones without the master key, even once a new
+`SECRETS_MASTER_KEY` is set. Look for the old key in your backups of `.env`
+first. If you find it, set it as `SECRETS_MASTER_KEY_PREVIOUS` and
+[run the rotation](#changing-the-master-key).
+
+If it is gone, so are the secrets it protected. The error on saving a secret
+names the id of the lost key. Delete the data keys that need it:
+
+```bash
+docker compose exec -T postgres psql -U ghost -d ghost -c "delete from data_key where master_key_id = '<id>'"
+```
+
+Then save every secret again, which creates new data keys. Until then, reading an
+old secret fails with an error that names it.
 
 ### After a leak
 

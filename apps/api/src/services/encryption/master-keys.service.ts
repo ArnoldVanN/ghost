@@ -9,6 +9,7 @@ import {
   ownerContext,
 } from '../../lib/encryption/data-key-owner.js';
 import {
+  InvalidMasterKeyError,
   MasterKeyNotConfiguredError,
   UnknownMasterKeyError,
 } from '../../lib/encryption/encryption.errors.js';
@@ -22,10 +23,8 @@ export class MasterKeysService {
   private readonly previous: MasterKey | undefined;
 
   constructor(config: ConfigService) {
-    this.configured = masterKey(config.get<string>('SECRETS_MASTER_KEY'));
-    this.previous = masterKey(
-      config.get<string>('SECRETS_MASTER_KEY_PREVIOUS'),
-    );
+    this.configured = masterKey(config, 'SECRETS_MASTER_KEY');
+    this.previous = masterKey(config, 'SECRETS_MASTER_KEY_PREVIOUS');
   }
 
   get current() {
@@ -35,6 +34,10 @@ export class MasterKeysService {
 
   get isReplacing() {
     return !!this.previous && this.previous.id !== this.current.id;
+  }
+
+  has(masterKeyId: string) {
+    return !!this.find(masterKeyId);
   }
 
   wrap(owner: DataKeyOwner, dataKey: Buffer) {
@@ -49,21 +52,29 @@ export class MasterKeysService {
     owner: DataKeyOwner,
     { wrappedKey, masterKeyId }: { wrappedKey: string; masterKeyId: string },
   ) {
-    const wrappedWith = [this.configured, this.previous].find(
+    const wrappedWith = this.find(masterKeyId);
+    if (!wrappedWith) throw new UnknownMasterKeyError(masterKeyId);
+    return unseal(wrappedWith.key, wrappedKey, ownerContext(owner));
+  }
+
+  private find(masterKeyId: string) {
+    return [this.configured, this.previous].find(
       (candidate) => candidate?.id === masterKeyId,
     );
-    if (!wrappedWith) throw new UnknownMasterKeyError();
-    return unseal(wrappedWith.key, wrappedKey, ownerContext(owner));
   }
 }
 
 /** The id is derived from the key, so a key keeps its id when it becomes SECRETS_MASTER_KEY_PREVIOUS. */
-function masterKey(value: string | undefined): MasterKey | undefined {
+function masterKey(
+  config: ConfigService,
+  variable: string,
+): MasterKey | undefined {
+  const value = config.get<string>(variable);
+  if (!value) return undefined;
   const key = aesKey(value);
-  return (
-    key && {
-      id: createHash('sha256').update(key).digest('hex').slice(0, 16),
-      key,
-    }
-  );
+  if (!key) throw new InvalidMasterKeyError(variable);
+  return {
+    id: createHash('sha256').update(key).digest('hex').slice(0, 16),
+    key,
+  };
 }

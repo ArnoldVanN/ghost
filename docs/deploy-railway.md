@@ -106,7 +106,7 @@ gpg --armor --export-secret-keys Ghost | base64 | tr -d '\n'
 
 ### Stored secrets
 
-Saving a repository's or organization's secret fails with a 503 until `SECRETS_MASTER_KEY` is set on the `api` service. Generate it once and back it up: losing it makes every stored secret unreadable ([0049](0049-secrets-are-encrypted-with-wrapped-data-keys.md)).
+Saving a repository's or organization's secret fails with a 503 until `SECRETS_MASTER_KEY` is set on the `api` service. Generate it once and back it up: losing it makes every stored secret unreadable ([0049](0049-secrets-are-encrypted-with-wrapped-data-keys.md)). The API does not start if the key is not 32 bytes of base64.
 
 ```bash
 railway variables --service api --set SECRETS_MASTER_KEY="$(openssl rand -base64 32)"

@@ -7,6 +7,7 @@ import { ConfigModule } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 
 import { DatabaseModule } from '../database/database.module.js';
+import { LOST_MASTER_KEY_GUIDE } from '../lib/encryption/encryption.errors.js';
 import { errorMessage } from '../lib/error-message.js';
 import { MasterKeyRotationService } from '../services/encryption/master-key-rotation.service.js';
 import { MasterKeysService } from '../services/encryption/master-keys.service.js';
@@ -28,12 +29,13 @@ const app = await NestFactory.createApplicationContext(RotateModule, {
   logger: ['warn', 'error'],
 });
 const rotation = app.get(MasterKeyRotationService);
+const masterKeys = app.get(MasterKeysService);
 
 const stale = await rotation.staleKeys().catch((error: unknown) => {
   console.error(errorMessage(error));
   process.exit(1);
 });
-for (const key of stale)
+for (const key of stale.filter((key) => masterKeys.has(key.masterKeyId)))
   try {
     await rotation.rewrap(key);
   } catch (error) {
@@ -43,11 +45,21 @@ for (const key of stale)
   }
 
 // Read again, so a key that an API still on the old configuration created meanwhile counts too.
-const left = (await rotation.staleKeys()).length;
-console.log(
-  left
-    ? `${left} data keys still need SECRETS_MASTER_KEY_PREVIOUS. Keep it set and run this again.`
-    : `${stale.length} data keys rewrapped. SECRETS_MASTER_KEY_PREVIOUS can be removed.`,
-);
+const left = await rotation.staleKeys();
+const unreadable = left.filter((key) => !masterKeys.has(key.masterKeyId));
+const retryable = left.length - unreadable.length;
+if (retryable)
+  console.log(
+    `${retryable} data keys still need SECRETS_MASTER_KEY_PREVIOUS. Keep it set and run this again.`,
+  );
+// Left by an earlier rotation that never finished. Running this again cannot help until their master key is configured.
+for (const id of new Set(unreadable.map((key) => key.masterKeyId)))
+  console.log(
+    `${unreadable.filter((key) => key.masterKeyId === id).length} data keys are wrapped with master key ${id}, which is not configured. ${retryable ? 'Once the data keys above are rewrapped, set' : 'Set'} SECRETS_MASTER_KEY_PREVIOUS to that key, restart the API and run this again. If that key is lost, see ${LOST_MASTER_KEY_GUIDE}`,
+  );
+if (!left.length)
+  console.log(
+    `${stale.length} data keys rewrapped. SECRETS_MASTER_KEY_PREVIOUS can be removed.`,
+  );
 await app.close();
-if (left) process.exitCode = 1;
+if (left.length) process.exitCode = 1;
