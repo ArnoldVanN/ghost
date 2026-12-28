@@ -23,6 +23,8 @@ is_key() {
   [[ $1 =~ $format ]]
 }
 
+# A master key exported in the shell would count as configured below, although the API reads only .env.
+unset SECRETS_MASTER_KEY SECRETS_MASTER_KEY_PREVIOUS
 keep=""
 if [[ -f $ENV_FILE ]]; then
   set -a; . "./$ENV_FILE"; set +a
