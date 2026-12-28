@@ -25,7 +25,7 @@ $expanded = @()
 if (Test-Path $EnvFile) {
   foreach ($line in Get-Content $EnvFile) {
     # Every form Compose accepts, as a line edited by hand may have any of them.
-    if ($line -match "^\s*(?:export\s+)?(?<name>[A-Z0-9_]+)\s*[=:]\s*(?:(?<single>'(?<value>.*)')|(?<double>`"(?<value>.*)`")|(?<value>.*?))(?:\s+#.*)?\s*$") {
+    if ($line -match "^\s*(?:export\s+)?(?<name>[A-Z0-9_]+)\s*[=:]\s*(?:(?<single>'(?<value>[^']*)').*|(?<double>`"(?<value>(?:[^`"\\]|\\.)*)`").*|(?<value>.*?)(?:\s+#.*)?\s*)$") {
       $entry = $Matches
       $c[$entry.name] = $entry.value
       if (-not $entry.single -and ($entry.value.Contains('$') -or ($entry.double -and $entry.value.Contains('\')))) { $expanded += $entry.name }
