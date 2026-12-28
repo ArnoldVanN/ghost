@@ -10,6 +10,8 @@ ENV_FILE=.env
 die() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 # Print a highlighted setup section heading.
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+# Encode the requested number of random bytes as base64 without line breaks.
+random() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
 
 command -v docker >/dev/null || die "Docker is not installed: https://docs.docker.com/get-docker/"
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing: https://docs.docker.com/compose/install/"
@@ -20,6 +22,11 @@ if [[ -f $ENV_FILE ]]; then
   set -a; . "./$ENV_FILE"; set +a
   read -r -p "Found an existing configuration. Start Ghost with it as is? [Y/n] " keep || true
   if [[ ! $keep =~ ^[Nn] ]]; then
+    # An .env from before the master key existed. The newline first is for a file whose last line has none.
+    if [[ -z ${SECRETS_MASTER_KEY:-} ]]; then
+      printf "\nSECRETS_MASTER_KEY='%s'\n" "$(random 32)" >>"$ENV_FILE"
+      say "Added a generated SECRETS_MASTER_KEY to $ENV_FILE. Back it up: stored secrets are unreadable without it."
+    fi
     docker compose up -d --build
     exit
   fi
@@ -55,8 +62,6 @@ confirm() {
   read -r -p "$1 [${2:-Y/n}] " ans || die "No input: run this in a terminal."
   [[ -z $ans && ${2:-Y/n} == Y/n ]] || [[ $ans =~ ^[Yy] ]]
 }
-# Encode the requested number of random bytes as base64 without line breaks.
-random() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
 # Encode the requested number of random bytes as hexadecimal without whitespace.
 hex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 
@@ -177,14 +182,17 @@ fi
 
 say "Secrets (press enter to generate)"
 # Existing ones are kept: a new auth secret signs everyone out, a new webhook key
-# makes every stored webhook secret unreadable, a new host key warns every client,
-# a new signing key unverifies every merge commit the old one signed.
+# makes every stored webhook secret unreadable, a new master key does the same to
+# every other stored secret, a new host key warns every client, a new signing key
+# unverifies every merge commit the old one signed.
 [[ -n ${BETTER_AUTH_SECRET:-} ]] || ask_secret BETTER_AUTH_SECRET "BETTER_AUTH_SECRET"
 [[ -n ${WEBHOOK_SECRET_KEY:-} ]] || ask_secret WEBHOOK_SECRET_KEY "WEBHOOK_SECRET_KEY (32 bytes, base64)"
+[[ -n ${SECRETS_MASTER_KEY:-} ]] || ask_secret SECRETS_MASTER_KEY "SECRETS_MASTER_KEY (32 bytes, base64)"
 [[ -n ${GIT_SSH_HOST_KEY:-} ]] || ask_secret GIT_SSH_HOST_KEY "GIT_SSH_HOST_KEY (base64 private key)"
 [[ -n ${COMMIT_SIGNING_KEY:-} ]] || ask_secret COMMIT_SIGNING_KEY "COMMIT_SIGNING_KEY (base64 armored OpenPGP private key)"
 BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-$(random 32)}
 WEBHOOK_SECRET_KEY=${WEBHOOK_SECRET_KEY:-$(random 32)}
+SECRETS_MASTER_KEY=${SECRETS_MASTER_KEY:-$(random 32)}
 POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-$(hex 24)}
 WEB_API_SECRET=${WEB_API_SECRET:-$(hex 32)}
 if [[ -z ${GIT_SSH_HOST_KEY:-} ]]; then
@@ -209,6 +217,7 @@ umask 077
   echo "# Written by setup.sh. Re-run it to change answers, or edit and run: docker compose up -d --build"
   for v in COMPOSE_PROFILES DOMAIN WEB_APP_URL API_URL DOCS_URL SSH_CLONE_HOST \
     POSTGRES_PASSWORD BETTER_AUTH_SECRET AUTH_COOKIE_DOMAIN WEBHOOK_SECRET_KEY WEB_API_SECRET \
+    SECRETS_MASTER_KEY SECRETS_MASTER_KEY_PREVIOUS \
     GIT_SSH_HOST_KEY COMMIT_SIGNING_KEY GIT_SSH_PORT S3_ENDPOINT S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY \
     EMAIL_SENDER EMAIL_VERIFICATION_ENABLED EMAIL_PROXY EMAIL_PROXY_SECRET DELIVERY_EMAIL \
     MAIL_HOST MAIL_PORT MAIL_SECURE MAIL_USER MAIL_PASSWORD \
